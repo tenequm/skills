@@ -4,6 +4,71 @@ All notable changes to this skill are documented in this file, following [Keep a
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
+Rebuilt around the typical lane: SKILL.md (47 KB -> 28 KB) is the runbook for codex, claude
+and agy, and two references hold what a typical run never touches. The three recipes,
+signals, agy's effort option and amesh delivery were re-tested live against acpx 0.23.0;
+usage learnings come from about 180 sessions of lane history.
+
+### Changed
+
+- **Breaking:** new layout. SKILL.md opens with the flow (preflight, brief, launch, wait,
+  verify, tear down) and keeps the rules, per-agent recipes, sessions, completion, live
+  sessions, messaging, teardown, MCP, exit codes and the common failures. The full error
+  catalog moved to `references/failures.md`; adapter pins, model-id quirks, a second
+  account, the agy registry server and clean-room runs moved to `references/adapters.md`.
+- **Breaking:** the floor is acpx 0.23.0; "before version X" qualifiers are gone (this
+  file keeps that history).
+- The codex and claude recipes run as a subshell with the exit code appended to the log
+  and one flags array reused for every call; no trailing `&`, which the skill's own
+  harness rule forbids.
+- The agy recipe uses the CLI's own `agy acp` server; the registry `.par` server is in
+  `references/adapters.md`. agy models depend on the sign-in (Workspace Starter Quota vs
+  Vertex ADC billing).
+- Pin examples: claude-agent-acp 0.116.0 (Claude Code 2.1.337), codex-acp 2.13.0
+  (`@openai/codex ^0.172.0`, which floats only the patch). Recipe models `gpt-6.2-astra`,
+  `claude-fable-5-2`.
+
+### Fixed
+
+- A signal on a blocking `-s` submitter cancels only its own prompt and exits 130 with the
+  owner and session kept; before queueing it still exits 143. A driver restart that kills
+  only the launching shell leaves the turn running and loses the chained close.
+- A claude child can own a long wait: background the job, then wait in bounded foreground
+  loops. The old "a child cannot own a long wait" advice lost results to the close.
+- Only Antigravity's fixed-choice questions fail with exit 5, not every agent's.
+- The queue owner start wait is 60 s (openclaw/acpx#1001 shipped); exit 130 is no longer
+  racy for `exec` (openclaw/acpx#983).
+
+### Added
+
+- A verbatim preflight line and brief preamble; brief content rules; the background-task
+  notification as the completion signal and the driver's 2 h background cap; one-call
+  fan-out; `nice -n 19` lanes; post-lane git and open-record checks; `--cwd` as project
+  context.
+- `prompt --expect-record` (exit 4, `SESSION_RECORD_MISMATCH`); a JSON-array `-f` file is
+  sent as content blocks; catalog entries for `QUEUE_OWNER_CLOSED`, a timed-out cancel,
+  prompt-file errors, an unavailable cwd and `Cannot replay saved model`.
+- agy: `thinking_level` effort, the hidden `--gemini-dir` and `--app-data-dir` flags, ADC
+  billing and its `invalid_rapt` failure.
+- amesh: one `send_message` reaches claude and codex children; codex child addresses
+  change with the thread title; the daemon needs `codex` on its own PATH; lane mode.
+- Clean-room runs: codex (per-job `CODEX_HOME`), claude (outside `$HOME` with a deny list)
+  and agy (a `session/new` filter).
+- claude one-shot effort; codex stale app-server daemons after a re-login; codex sandbox
+  limits for `/dev/stdout` and SwiftPM; a same-named `--mcp-config` server wins; `cancel`
+  inside a chained close; second-config children and transient registrations;
+  throwaway-child cleanup.
+
+### Removed
+
+- Version archaeology, repeated statements of the same rule, the `[tool]`-count and
+  `compare` signal details.
+
+Verified against: acpx 0.23.0, claude-agent-acp 0.116.0 (source; live runs on 0.115.0),
+codex-acp 2.13.0, agy 1.5.27, agy_acp_server 1.5.2 (registry).
+
 ## [0.13.0] - 2026-11-19
 
 ### Added
