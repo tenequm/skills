@@ -1,6 +1,6 @@
 # Lefthook Reference
 
-Latest: **v2.2.4** (2026-11-26). Single Go binary, no runtime dependency. `go install github.com/evilmartians/lefthook/v2@v2.2.4` needs go1.27.4: v2.2.3 raised its `go.mod` to `go 1.27.4` ("deps: bump Go to 1.27.4", [#1634](https://github.com/evilmartians/lefthook/pull/1634)), while upstream's install page still says "The minimum Go version required is 1.27", so an older 1.27 patch fails under `GOTOOLCHAIN=local` with `requires go >= 1.27.4`. Homebrew, npm, and the GitHub release binaries avoid that floor. A `go get -tool` of v2.2.3 or later raises your own module's `go` line to `1.27.4`.
+Latest: **v2.3.2** (2026-12-07). Single Go binary, no runtime dependency. `go install github.com/evilmartians/lefthook/v2@v2.3.2` needs go1.27.4: v2.2.3 raised its `go.mod` to `go 1.27.4` ("deps: bump Go to 1.27.4", [#1634](https://github.com/evilmartians/lefthook/pull/1634)), while upstream's install page still says "The minimum Go version required is 1.27", so an older 1.27 patch fails under `GOTOOLCHAIN=local` with `requires go >= 1.27.4`. Homebrew, npm, and the GitHub release binaries avoid that floor. A `go get -tool` of v2.2.3 or later raises your own module's `go` line to `1.27.4`.
 
 The config has a JSON schema - "The JSON schema for the config is published at `https://lefthook.dev/schema.json`" - so a `# yaml-language-server: $schema=https://lefthook.dev/schema.json` first line gives editor completion and validation.
 
@@ -8,8 +8,11 @@ Config is discovered at the repo root or in `.config/`, and read fresh on every 
 
 **Hooks re-sync themselves.** "By default, lefthook automatically installs and updates hooks when you run `lefthook run` if the configuration has changed" (v2.2.2 `internal/command/run.go:100`): the next hook run after a config change rewrites every configured shim and installs newly added hook sections, baking in the current `assert_lefthook_installed` and `lefthook:` values (live on 2.2.2: `sync hooks: (pre-push, pre-commit)`). Hooks removed from config are still not pruned. Opt out with `no_auto_install: true`, `lefthook run --no-auto-install`, or (v2.2.3+) `LEFTHOOK_NO_AUTO_INSTALL=1` on one git command - "Unlike the `no_auto_install` configuration option, it applies only to the commands that have it set." - which suits wrappers and CI helpers that run git on someone's behalf. Auto-sync needs one installed hook to fire, so a clone that never ran `lefthook install` stays dormant.
 
-## v2.1.15 - v2.2.4 Notes
+## v2.1.15 - v2.3.2 Notes
 
+- **New output format** (v2.3.0, v2.3.2) - "chore: improve output readability" ([#1689](https://github.com/evilmartians/lefthook/pull/1689)) replaced the emoji output and the `SUMMARY: (done in 0.01 seconds)` line with symbols and a table, e.g. `✗ 1 failed · 10ms`. Anything that greps lefthook's output breaks; read the exit status instead.
+- **`root` matches on a path boundary** (v2.3.2) - "fix: match root directory on a path boundary" ([#1695](https://github.com/evilmartians/lefthook/pull/1695)). Before, "`root: app` also selected files from sibling directories such as `application/` or `app-old/`". A slash-only `root` is now ignored ([#1685](https://github.com/evilmartians/lefthook/pull/1685)).
+- **File lists are NUL-separated** (v2.3.2) - "fix: use zero separated files where possible" ([#1702](https://github.com/evilmartians/lefthook/pull/1702)) runs git with `-z`, so names git would C-quote, or with leading or trailing spaces, reach `{staged_files}`, `{push_files}` and `{all_files}` intact. A regression for names containing backticks or quotes is fixed on master, unreleased ([#1706](https://github.com/evilmartians/lefthook/pull/1706)).
 - **Interrupted hooks restore hidden changes** (v2.2.3) - "fix: stop hooks on SIGTERM and SIGHUP like on SIGINT" ([#1615](https://github.com/evilmartians/lefthook/pull/1615)), so an IDE cancel or a closed terminal no longer leaves partially staged work stashed.
 - **Parallel `use_stdin` jobs each get the full stdin** (v2.2.3) - "fix: give each stdin consumer an independent reader" ([#1622](https://github.com/evilmartians/lefthook/pull/1622)); before, jobs sharing one reader saw empty or truncated pre-push ref lines. A file matching several `glob` patterns is also no longer listed twice ([#1630](https://github.com/evilmartians/lefthook/pull/1630)).
 - **lefthook's own `git status` no longer takes `.git/index.lock`** (v2.2.4) - "fix: run git status with --no-optional-locks" ([#1655](https://github.com/evilmartians/lefthook/pull/1655)), which made concurrent git processes fail under `fail_on_changes`. Parallel jobs in nested groups also stopped overwriting each other's names and `exclude` lists ([#1654](https://github.com/evilmartians/lefthook/pull/1654)).
@@ -45,6 +48,7 @@ pre-commit:
 More filtering surprises:
 
 - **A pre-push job with no file template skips empty pushes, `glob` or not.** "This command does not reference `{push_files}`, so lefthook skips it when a push has no file changes (for example a push of an empty commit)." - a whole-project `go test` included. `lefthook run --force` ("do not skip if no files changed") overrides it.
+- **Pre-push files come from the checked-out branch, not the pushed refs** ([#1612](https://github.com/evilmartians/lefthook/issues/1612), open; fix [#1627](https://github.com/evilmartians/lefthook/pull/1627) unmerged). lefthook builds the push file list from `git diff --name-only HEAD @{push}` and never reads the refs git passes on stdin, so with `main` checked out and in sync, `git push origin feature` skips every `run` job and the push goes through. `script` jobs are outside the skip. See Per-Ref Pre-Push Checks below.
 - **`root` gates the job too** - see Monorepos below.
 - **`exclude` gates the job exactly like `glob`.** "If you've specified `exclude` but don't have a files template in `run` option, lefthook will check `{staged_files}` for `pre-commit` hook and `{push_files}` for `pre-push` hook and apply filtering. If no files left, the command will be skipped."
 - **`**` matches one or more directories, not zero or more.** `glob: "src/**/*.go"` does *not* match `src/file.go`. Use separate patterns, or opt into standard semantics with `glob_matcher: doublestar` - but that flips the meaning of `*` too. The default (gobwas) matcher lets `*` cross `/`, so `glob: "*.go"` matches `internal/user/user.go`; under doublestar `*` stops at a separator and `*.go` matches only root-level files (`internal/run/controller/filter/filter.go:113-133`). Rewrite every glob as `**/*.go` in the same commit that sets `glob_matcher`.
@@ -77,9 +81,31 @@ pre-commit:
 ```yaml
 pre-merge-commit:
   commands:
-    lint:
-      run: golangci-lint run ./...
+    check:
+      run: just check
 ```
+
+## Per-Ref Pre-Push Checks
+
+A pre-push race suite repeats what CI already runs. Once it takes minutes, drop it or scope it to changed packages, or developers learn to push with `LEFTHOOK=0`.
+
+git hands `pre-push` one line per ref on stdin: `<local ref> <local sha> <remote ref> <remote sha>`. Gate on the **remote** ref (field 3): the local ref is `HEAD` for `git push -u origin HEAD` and for `HEAD:refs/heads/<b>` (what `gh pr create` pushes), or a bare SHA, so a filter on field 1 silently skips those. Keep it one inline `use_stdin` command rather than a `.lefthook/` script, and let tag-only pushes and deletes through - a tag points at a commit the gate already passed (one suite went from 10.7 s to 0.1 s on a tag push):
+
+```yaml
+pre-push:
+  commands:
+    gate:
+      use_stdin: true
+      run: |
+        gate=0
+        while read -r _ sha ref _; do
+          case "$ref" in refs/heads/*) ;; *) continue ;; esac   # tags and other refs
+          case "$sha" in *[!0]*) gate=1 ;; esac                  # all zeros: a delete
+        done
+        [ "$gate" = 0 ] || just check-ci
+```
+
+Until [#1627](https://github.com/evilmartians/lefthook/pull/1627) lands, a `run` job is still skipped when the checked-out branch has nothing to push (#1612 above); if you push other branches from an in-sync checkout, move the same loop into a `scripts:` file, which the skip does not touch. Before shipping, test every push shape against a local bare repo (`git init --bare`): by name, `HEAD:<b>`, `-u origin HEAD`, `<sha>:<b>`, two branches with one failing, a tag, a delete, and a second remote.
 
 **Hook environment leaks into tests.** git exports `GIT_DIR`, `GIT_WORK_TREE` and (for `pre-commit`) `GIT_INDEX_FILE` to hooks "so that Git commands run by the hook can correctly locate the repository" - and a hook that runs `go test` passes them on. A test helper that runs `git init` or `git commit` in `t.TempDir()` then operates on the real repository. Build the helper's `cmd.Env` without those variables, as git's own docs advise: a hook invoking git elsewhere "should clear these environment variables".
 
@@ -88,13 +114,13 @@ pre-merge-commit:
 | Template | Contents |
 |----------|----------|
 | `{staged_files}` | Staged files (`pre-commit`) |
-| `{push_files}` | Files in the push range (`pre-push`); with no `@{push}` yet, the diff from the merge base with the default branch (v2.1.17+) |
+| `{push_files}` | Files in the push range (`pre-push`) of the *checked-out* branch (see #1612 above); with no `@{push}` yet, the diff from the merge base with the default branch (v2.1.17+) |
 | `{all_files}` | All tracked files |
 | `{files}` | Output of the job's custom `files` command |
 
 ## Monorepos: `root`
 
-`root` changes the working directory for the job - "You can change the CWD for the command you execute using `root` option." Without it, `go mod tidy` and `go tool` run at the repo root and fail against a module that lives deeper. It also filters, exactly like `glob`: "For `pre-push` and `pre-commit` hooks and for the custom `files` command `root` option is used to filter file paths. If all files are filtered the command will be skipped." So a module's job never runs on a commit that touches only another module - right for `go mod tidy`, wrong for a check that must always run:
+`root` changes the working directory for the job - "You can change the CWD for the command you execute using `root` option." Without it, `go mod tidy` and `go tool` run at the repo root and fail against a module that lives deeper. It also filters, exactly like `glob`: "For `pre-push` and `pre-commit` hooks and for the custom `files` command `root` option is used to filter file paths. If all files are filtered the command will be skipped." So a module's job never runs on a commit that touches only another module - right for `go mod tidy`, wrong for a check that must always run. Before v2.3.2 the filter was a plain string prefix, so `root: services/api` also matched `services/api-gateway/`:
 
 ```yaml
 pre-commit:
@@ -112,6 +138,8 @@ pre-commit:
 - **`commands:` is a map, and lefthook sorts it before running it.** Written order is not run order. The sort is `priority` first (0 last), then a leading numeric prefix in the name, then plain alphabetical comparison of the names (`internal/config/command.go:60-92`, same logic in `internal/config/script.go:54-85`). So a `piped: true` block of unprioritised commands runs alphabetically: `fmt` before `secrets`, `lint` before `test`. `jobs:` is a list and preserves declaration order - and its `Job` struct carries no `Priority` field at all, so `priority` is a `commands:`/`scripts:` option only.
 - **`setup`** (2.1.2+) runs first - "A list of instructions to run before any job." When configs merge, `setup` entries from `lefthook-local.yml` or `extends` "get **prepended**".
 - **`fail_on_changes`** decides whether a job that modified tracked files fails: `never` (default), `always`, `ci` ("exit with a non-zero status only when the `CI` environment variable is set ... useful when combined with `stage_fixed` to ensure a frictionless devX locally, and a robust CI"), or `non-ci`. `fail_on_changes_diff` prints the detected diff when it trips - by default "outputs diff only in CI"; set it `true` to see what a fixer changed locally too.
+- **`env`** sets variables per job - "You can specify some ENV variables for the command or script." - the hook-side answer to settings exported only inside a Justfile: `env: { GOFLAGS: -trimpath }` keeps a hook's `go test` on the same cache as the recipes.
+- **`follow: true`** streams a job's output live - "Follow the STDOUT of the running commands and scripts." - so a minutes-long pre-push `go test` does not look hung. "If used with `parallel` the output can be a mess."
 - **`only`** is the inverse of `skip` - it "acts like the opposite of `skip`. It accepts the same values but skips execution only if the condition is not satisfied" - e.g. `only: [{ref: main}]`, or `only: [run: '[ "$CI" = true ]']`. "`skip` option takes precedence over `only` option."
 
 ## `stage_fixed`
@@ -128,7 +156,7 @@ Re-stages files after a fixer rewrote them - "Works **only** for the `pre-commit
 
 ```yaml
 assert_lefthook_installed: true   # bake an exit-1-if-missing check into the installed hook script
-min_version: 2.2.4               # refuse to run under an older lefthook
+min_version: 2.3.2               # refuse to run under an older lefthook
 ```
 
 `assert_lefthook_installed` is the fix for the dormancy failure mode - "fail (with exit status 1) if `lefthook` executable can't be found in $PATH, under node_modules/, as a Ruby gem, or other supported method."
@@ -142,12 +170,12 @@ pre-commit:
   commands:
     lint:
       run: golangci-lint run ./...
-      fail_text: "install golangci-lint v2.15.0: see CONTRIBUTING.md"
+      fail_text: "install golangci-lint v2.16.0: see CONTRIBUTING.md"
 ```
 
 GUI git clients (VS Code, for one) run hooks without your shell's `PATH`, which hides tools installed by a version manager. A per-developer `rc: ~/.lefthookrc` in `lefthook-local.yml` points at "a simple `sh` script" that lefthook sources first, for example `PATH=$PATH:$HOME/go/bin`.
 
-If you add a secret scanner, give it `priority: 1` so it runs before any formatter - otherwise a fixer can rewrite the file holding a credential before the scan ever reads it:
+**Scan the staged diff for secrets, first.** Give the scanner `priority: 1` so it runs before any fixer - otherwise a fixer can rewrite the file holding a credential before the scan reads it - and scope it to the staged diff: `gitleaks git --pre-commit --staged --redact` takes well under a second, where a whole-directory scan hung past two minutes. For a working-tree scan use `gitleaks dir .`; plain `gitleaks git` scans *history*, which a shallow CI checkout makes pointless. Run the same scan in CI. Prefer inline allow comments (`gitleaks:allow`) over `.gitleaksignore` fingerprints, which embed a line number and go stale - then fail every later commit - as soon as an edit moves the line:
 
 ```yaml
 pre-commit:
@@ -155,10 +183,10 @@ pre-commit:
   commands:
     secrets:
       priority: 1
-      run: your-secret-scanner {staged_files}   # check your scanner's own staged-scan flags
-    fmt:
-      glob: "*.go"
-      run: golangci-lint fmt {staged_files}
+      run: gitleaks git --pre-commit --staged --redact
+    check:
+      priority: 2
+      run: just check
       stage_fixed: true
 ```
 
@@ -206,13 +234,14 @@ Three install behaviours worth knowing:
 - **A pre-existing foreign hook is preserved, not clobbered** - it is renamed to `.git/hooks/<hook>.old`, and `uninstall` restores it. This is what makes a pre-commit-to-lefthook migration safe.
 - **A set `core.hooksPath` leaves hooks dormant.** If it is set locally (to anything but `.git/hooks`) or globally - a leftover husky or pre-commit setup, say - `lefthook install` logs an error and writes no hooks (`internal/command/install.go:97`, `:514-551`); the npm postinstall stops the same way (`docs/usage/commands/install.md:18`). `--force` ("overwrite .old files and proceed even if core.hooksPath is set") installs into the `core.hooksPath` directory; `--reset-hooks-path` ("automatically unset core.hooksPath configuration") unsets it - the global value too, if one is set (`:592-605`).
 - **`install -f` does not prune hooks you deleted from config.** It syncs the hooks it knows about; a shim for a removed hook keeps firing until you delete it from `.git/hooks` by hand.
+- **From a linked worktree, `install` writes into the main checkout.** Hooks live in the common git dir, so a sandbox scoped to the worktree fails with `could not add the hook: open <main>/.git/hooks/pre-commit: operation not permitted`. Keep `lefthook install` out of recipes agents run (install once from the main checkout), and set `LEFTHOOK_NO_AUTO_INSTALL=1` for sandboxed git commands so auto-sync does not try the same write.
 
 ## Lefthook and Hook Tools as Go Tools
 
 Track lefthook in `go.mod` (`docs/installation/go.md`) and point the shim at it with the `lefthook:` key - "Provide a full path to lefthook executable or a command to run lefthook. Bourne shell (`sh`) syntax is supported."
 
 ```bash
-go get -tool github.com/evilmartians/lefthook/v2@v2.2.4
+go get -tool github.com/evilmartians/lefthook/v2@v2.3.2
 go tool lefthook install
 ```
 

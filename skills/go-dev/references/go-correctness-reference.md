@@ -1,6 +1,6 @@
 # Go Correctness Reference
 
-Bug classes that kept recurring in code review of real Go services and CLIs. The linters in SKILL.md catch none of them reliably. Each entry is the failure, then the fix. Verified against go1.27.4.
+Bug classes that kept recurring in code review of real Go services and CLIs. The linters in SKILL.md catch none of them reliably. Each entry is the failure, then the fix. Verified against go1.27.5.
 
 ## Filesystem Confinement
 

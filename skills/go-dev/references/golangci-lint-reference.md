@@ -1,27 +1,27 @@
 # golangci-lint v2 Reference
 
-Latest: **v2.15.0** (2026-10-16). Requires `version: "2"` in config.
+Latest: **v2.16.0** (2026-12-09). Requires `version: "2"` in config.
 
-**Go version floor:** "golangci-lint supports Go versions lower or equal to the Go version used to compile it." Go 1.27 support arrived in v2.13.0 ("🎉 go1.27 support"), so a Go 1.27 project needs v2.13 or newer - an older pin fails outright rather than degrading. The floor can move inside one Go minor: v2.13.2 handles go1.27.1 and go1.27.2 but fails on go1.27.3 with `could not load export data: ... export data version 5 is greater than maximum supported version 4` as a `typecheck` issue on every import, while v2.14.0 and v2.15.0 pass. `go install` of v2.15.0 itself requires Go 1.26 (its `go.mod` says `go 1.26.0`).
+**Go version floor:** "golangci-lint supports Go versions lower or equal to the Go version used to compile it." Go 1.27 support arrived in v2.13.0 ("🎉 go1.27 support"), so a Go 1.27 project needs v2.13 or newer - an older pin fails outright rather than degrading. The floor can move inside one Go minor: v2.13.2 handles go1.27.1 and go1.27.2 but fails on go1.27.3 with `could not load export data: ... export data version 5 is greater than maximum supported version 4` as a `typecheck` issue on every import, while v2.14.0 and later pass, and v2.15.0 and v2.16.0 also load go1.27.5. `go install` of v2.16.0 itself requires Go 1.26 (its `go.mod` says `go 1.26.0`).
 
 ## Installation
 
 ```bash
 # Binary (recommended)
-curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $(go env GOPATH)/bin v2.15.0
+curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $(go env GOPATH)/bin v2.16.0
 
 # Homebrew - "Homebrew can use an unexpected version of Go to build the binary",
 # and it cannot pin a version. Prefer the binary installer.
 brew install golangci-lint
 
 # Docker
-docker run --rm -v $(pwd):/app -w /app golangci/golangci-lint:v2.15.0 golangci-lint run
+docker run --rm -v $(pwd):/app -w /app golangci/golangci-lint:v2.16.0 golangci-lint run
 
 # mise (uses the aqua backend, so it fetches the GitHub binary)
-mise use -g golangci-lint@2.15.0
+mise use -g golangci-lint@2.16.0
 
 # go install (not recommended - dependency conflicts possible)
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 ```
 
 **Upstream recommends binary installation and warns against the tools pattern:** "Using `go install`/`go get`, \"tools pattern\", and `tool` command/directives installations aren't guaranteed to work. We recommend using binary installation." Seven reasons are listed, the load-bearing one for shared repos being that "the dependencies of a tool can modify the dependencies of another tool or your project". There is a blunt "We don't recommend using `go tool`" on top.
@@ -30,7 +30,7 @@ If you need it in `go.mod` anyway, isolate it behind a dedicated module file so 
 
 ```bash
 go mod init -modfile=golangci-lint.mod github.com/org/repo/golangci-lint
-go get -tool -modfile=golangci-lint.mod github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0   # rerun with a new tag to update
+go get -tool -modfile=golangci-lint.mod github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0   # rerun with a new tag to update
 go tool -modfile=golangci-lint.mod golangci-lint run
 ```
 
@@ -58,17 +58,17 @@ golangci-lint run --default=none --enable=govet  # Run specific linters
 
 ## Config File Structure
 
-Config file: `.golangci.yml`, `.golangci.yaml`, `.golangci.toml` or `.golangci.json`. golangci-lint "looks for config files in the following paths from the current working directory" first, then "searches for config files in all directories from the directory of the first analyzed path up to the root", then the home directory (the search list starts with `./`, `pkg/config/base_loader.go:133`). So a root config beats `sub/.golangci.yml` when you run `golangci-lint run ./sub/...` from the root; run from `sub/` or pass `--config` to use the nested one, and check the winner with `golangci-lint config path`.
+Config file: `.golangci.yml`, `.golangci.yaml`, `.golangci.toml` or `.golangci.json`. golangci-lint "looks for config files in the following paths from the current working directory" first, then "searches for config files in all directories from the directory of the first analyzed path up to the root", then the home directory (the search list starts with `./`, `pkg/config/base_loader.go:133`). So a root config beats `sub/.golangci.yml` when you run `golangci-lint run ./sub/...` from the root; run from `sub/` or pass `--config` to use the nested one, and check the winner with `golangci-lint config path`. Put the file next to the `go.mod` the gates run from: the repo root for a root module, `packages/<name>/` when every recipe, hook `root:` and CI `working-directory` runs there. Editor Go plugins auto-detect only a `.golangci.*` beside the module, so filing it under `.github/` costs in-IDE linting even with `--config`.
 
-JSON Schema: use the **versioned** URL matching your binary, e.g. `https://golangci-lint.run/jsonschema/golangci.v2.15.jsonschema.json`. The unversioned `golangci.jsonschema.json` follows the *latest release* - the release bot rewrites it after each tag ("docs: update documentation assets") - so it drifts ahead of an older pinned binary. Master is `golangci.next.jsonschema.json`, the file embedded in the binary for `config verify` (`jsonschema/jsonschema.go:12`). `golangci-lint config verify` against the installed binary is the authoritative check.
+JSON Schema: use the **versioned** URL matching your binary, `https://golangci-lint.run/jsonschema/golangci.v2.<minor>.jsonschema.json` (for example `golangci.v2.15.jsonschema.json`; a new minor's file appears only after the release bot runs, so it can 404 on release day). The unversioned `golangci.jsonschema.json` follows the *latest release* - the release bot rewrites it after each tag ("docs: update documentation assets") - so it drifts ahead of an older pinned binary. Master is `golangci.next.jsonschema.json`, the file embedded in the binary for `config verify` (`jsonschema/jsonschema.go:12`). `golangci-lint config verify` against the installed binary is the authoritative check for names - but not for meaning: v2.16.0's schema and reference file call exhaustive's new nil-case option `nil-case-required`, which passes `verify` and is silently ignored, because the code reads `case-nil-required` (`pkg/config/linters_settings.go:480`), which fails `verify` with exit 3. Leave that option unset until upstream reconciles the names.
 
-`.golangci.reference.yml` in the repo lists every supported option with descriptions and defaults - "There is a `.golangci.reference.yml` file with all supported options, their descriptions, and default values." It is not schema-checked: at v2.15.0 it still shows the old `exhaustive` names (`ignore-enum-members`, `explicit-exhaustive-switch`) that v2.15.0's own `config verify` rejects, so trust `config verify` or the versioned schema over a copied snippet.
+`.golangci.reference.yml` in the repo lists every supported option with descriptions and defaults - "There is a `.golangci.reference.yml` file with all supported options, their descriptions, and default values." It is not schema-checked: at v2.15.0 and older it still shows the old `exhaustive` names (`ignore-enum-members`, `explicit-exhaustive-switch`) that v2.15.0's own `config verify` rejects (v2.16.0 lists the new ones), so trust `config verify` or the versioned schema over a copied snippet.
 
-**Cache isolation:** golangci-lint honours `GOLANGCI_LINT_CACHE`. Give each git worktree its own value so a deleted branch's cached results cannot resurface as issues in files that no longer exist. On v2.15.0 the cache salt is the version string, `linters.settings`, `run.build-tags` and the full `go.mod` of the current directory (`pkg/commands/run.go:625-725`), so any settings or `go.mod` edit makes the next run cold - batch `.golangci.yml` edits (enabling several linters at once) before one run. The salt misses `GOOS`, `GOARCH`, `CGO_ENABLED` and the other modules' `go.mod` in a workspace: on a shared cache, `GOOS=linux` then `GOOS=darwin` both report `0 issues.` while a cold darwin run finds the issue. Main salts `GOOS`, `GOARCH` and `CGO_ENABLED` ([#6918](https://github.com/golangci/golangci-lint/pull/6918), unreleased), but the maintainer does not support linting several targets from one cache either way - "if an element does not work as expected due to the manipulation of `GOOS/GOARCH`, I do not consider this a bug, as we have never claimed that this scenario is supported or working" ([#6917](https://github.com/golangci/golangci-lint/issues/6917)) - so keep one cache path per target after the next release too. A sibling workspace module's `go.mod` stays outside the salt.
+**Cache isolation:** golangci-lint honours `GOLANGCI_LINT_CACHE`. Give each git worktree its own value so a deleted branch's cached results cannot resurface as issues in files that no longer exist. The cache salt is the version string, `linters.settings`, `run.build-tags` and the full `go.mod` of the current directory, plus - since v2.16.0 ("fix: use GOOS/GOARCH as cache salt", [#6918](https://github.com/golangci/golangci-lint/pull/6918)) - `GOOS`, `GOARCH` and `CGO_ENABLED` (`pkg/commands/run.go:650`, `:734`). Any settings or `go.mod` edit therefore makes the next run cold - batch `.golangci.yml` edits (enabling several linters at once) before one run. Before v2.16.0 a shared cache reported `0 issues.` for both `GOOS=linux` and `GOOS=darwin` while a cold darwin run found the issue. The maintainer still does not support linting several targets from one cache - "if an element does not work as expected due to the manipulation of `GOOS/GOARCH`, I do not consider this a bug, as we have never claimed that this scenario is supported or working" ([#6917](https://github.com/golangci/golangci-lint/issues/6917)) - so keep one cache path per target. A sibling workspace module's `go.mod` stays outside the salt.
 
 `GOLANGCI_LINT_CACHE` overrides the default `golangci-lint` dir under the user cache dir, and "the path must be absolute" (docs/content/docs/configuration/cli.md). `golangci-lint cache clean` deletes whatever `GOLANGCI_LINT_CACHE` resolves to in the shell that runs it (`cache.DefaultDir()`), so running it by hand outside a recipe that sets the var wipes the default dir and leaves the recipe's cache untouched. Clean from inside the same environment the lint runs in.
 
-**Exit 7 after "0 issues." is a failure, not a pass.** Exit codes are `1` issues found, `2` a warning was logged while `FAIL_ON_WARNINGS=1` is set (`pkg/commands/run.go:472`), `3` failure, `4` timeout, `5` no Go files, `6` no config file detected, `7` an error was logged (`pkg/exitcodes/exitcodes.go`) - e.g. a typecheck error the linter "couldn't parse and ... just logged" (`pkg/commands/run.go:479`). The common trigger is a cache that cannot be written - a sandboxed agent, read-only `HOME`, a locked-down CI runner - which logs `operation not permitted` under `go-build` and also drops analyzer facts on every run, the same root cause as the phantom-nolintlint footgun. Point both `GOCACHE` and `GOLANGCI_LINT_CACHE` at writable absolute paths, and read stderr before trusting the summary line.
+**Exit 7 after "0 issues." is a failure, not a pass.** Exit codes are `1` issues found, `2` a warning was logged while `FAIL_ON_WARNINGS=1` is set (`pkg/commands/run.go:472`), `3` failure, `4` timeout, `5` no Go files (in a sandbox usually an unwritable `GOCACHE` behind the misleading `no go files to analyze: running go mod tidy may solve the problem` - fix the cache, do not tidy), `6` no config file detected, `7` an error was logged (`pkg/exitcodes/exitcodes.go`) - e.g. a typecheck error the linter "couldn't parse and ... just logged" (`pkg/commands/run.go:479`). The common trigger is a cache that cannot be written - a sandboxed agent, read-only `HOME`, a locked-down CI runner - which logs `operation not permitted` under `go-build` and also drops analyzer facts on every run, the same root cause as the phantom-nolintlint footgun. Point both `GOCACHE` and `GOLANGCI_LINT_CACHE` at writable absolute paths, and read stderr before trusting the summary line.
 
 **Cache isolation does not buy you concurrency.** The run lock is a single file in the system temp dir - `filepath.Join(os.TempDir(), "golangci-lint.lock")` - so two runs collide no matter how their caches are separated. A second run retries for five seconds and then exits with `parallel golangci-lint is running`. Two knobs change this:
 
@@ -78,7 +78,7 @@ run:
   allow-serial-runners: true     # "Allow multiple golangci-lint instances running, but serialize them around a lock." Waits instead of failing.
 ```
 
-Reach for one of them before putting `golangci-lint fmt` and `golangci-lint run` in the same `just` recipe under `[parallel]`, or in concurrent CI steps - otherwise the failure lands on green code and looks like a lint bug.
+Reach for one of them before putting `golangci-lint fmt` and `golangci-lint run` in the same `just` recipe under `[parallel]`, or in concurrent CI steps - otherwise the failure lands on green code and looks like a lint bug. Once each worktree has its own `GOLANGCI_LINT_CACHE`, prefer `allow-parallel-runners`: serial runners queued a one-package pre-commit lint for 49.6 s behind other worktrees' runs, and it took 2.7 s after the switch.
 
 **Debugging the nolint filter.** When nolintlint claims a live `//nolint` directive is unused, `GL_DEBUG=nolint_filter` prints what the filter actually received - the fastest way to tell a stale cache from a genuinely dead suppression before you delete a real one. Other useful keys: `GL_DEBUG=exec` (the lock file), `pkgcache`, `linters_context`, `enabled_linters`.
 
@@ -90,7 +90,7 @@ run:
   tests: true             # Include test files
   build-tags: []
   go: ""                  # Default: from go.mod
-  concurrency: 0          # 0 = auto (CPU count)
+  concurrency: 0          # 0 = auto: the Linux container's CPU quota, else logical CPUs
   relative-path-mode: cfg # cfg | gomod | gitroot | wd
   issues-exit-code: 1     # Exit code when issues were found
   modules-download-mode: readonly  # mod | readonly | vendor
@@ -184,9 +184,9 @@ Enabled when `default: standard` (the default):
 | errcheck | Unchecked errors (default) | |
 | errchkjson | Types passed to json encoding | |
 | errorlint | Go 1.13+ error wrapping issues. Its autofix is semantic: `%v` -> `%w` and `err ==` -> `errors.Is` change error identity, so review `--fix` output | Yes |
-| exhaustive | "Check that expression switches and type switches are exhaustive." v0.15.0 (golangci-lint v2.15.0) renamed options - `explicit-exhaustive-switch`/`-map` -> `explicit-exhaustive`, `check: [map]` -> `mapliteral`, `ignore-enum-members` -> `ignore-constants`, `ignore-enum-types` -> `ignore-types` - and the old names fail `config verify`. Report messages changed too, which breaks text-matching `exclusions.rules` | |
+| exhaustive | "Check that expression switches and type switches are exhaustive." v0.15.0 (golangci-lint v2.15.0) renamed options - `explicit-exhaustive-switch`/`-map` -> `explicit-exhaustive`, `check: [map]` -> `mapliteral`, `ignore-enum-members` -> `ignore-constants`, `ignore-enum-types` -> `ignore-types` - and the old names fail `config verify`. Report messages changed too, which breaks text-matching `exclusions.rules`. v0.18.0 (golangci-lint v2.16.0) binds `//exhaustive:ignore` only directly above the switch: one followed by a blank line, or placed after it, no longer suppresses anything. New options `disregard-constants-bitwise`, `only-iota-constants`; skip the nil-case option (see the schema note above) | |
 | fatcontext | Nested contexts in loops | Yes |
-| gosec | Security problems. Not a CodeQL substitute: even with the G701-G708 taint rules it caught none of CodeQL's five real alerts in one repo. G404 flags `math/rand` outside tests, so a seeded data generator needs a justified `//nolint:gosec`. G703 (taint) flags config-derived paths reaching `os.ReadFile`, `os.Rename` and friends: confine them with `os.Root` or `filepath.IsLocal` (see the [Go Correctness Reference](go-correctness-reference.md)), or narrow an exclusion with `text:` | |
+| gosec | Security problems. Not a CodeQL substitute: even with the G701-G708 taint rules it caught none of CodeQL's five real alerts in one repo. G404 flags `math/rand` outside tests, so a seeded data generator needs a justified `//nolint:gosec`. G703 (taint) flags config-derived paths reaching `os.ReadFile`, `os.Rename` and friends: confine them with `os.Root` or `filepath.IsLocal` (see the [Go Correctness Reference](go-correctness-reference.md)), or narrow an exclusion with `text:`. G115 (integer overflow on conversion, `int` -> `uint32`, `rune` -> `byte`) is fixed in code, not with `//nolint`: keep the arithmetic in `int64`, or convert through a helper whose guard checks both `v < 0` and `v > math.MaxUint32` right next to the conversion. gosec 2.30.0 (golangci-lint v2.16.0) adds G125, unescaped elements in `url.JoinPath`, and extends G706 to more `log/slog` methods | |
 | govet | Suspicious constructs (default) | Yes |
 | makezero | Slices with non-zero initial length | |
 | musttag | Field tags in marshaled structs. Fires on untagged structs passed to `json.Marshal`/`Unmarshal`, test fixtures included - add the tags, which also pins the wire names | |
@@ -216,7 +216,7 @@ Enabled when `default: standard` (the default):
 | copyloopvar | Loop variable copies | Yes |
 | dupl | Duplicate code fragments | |
 | dupword | Duplicate words in source | Yes |
-| err113 | Error handling expressions | Yes |
+| err113 | Error handling expressions. Passing form: package-level `var errX = errors.New(...)`, returned as `fmt.Errorf("%w: %s", errX, detail)` - test harnesses too, unless the `_test.go` exclusion lists err113 | Yes |
 | errname | Sentinel error naming conventions | |
 | exptostd | Replace x/exp with stdlib | Yes |
 | goconst | Repeated strings that could be constants | |
@@ -231,7 +231,7 @@ Enabled when `default: standard` (the default):
 | nolintlint | Ill-formed nolint directives | Yes |
 | nonamedreturns | Named returns | |
 | predeclared | Shadowing predeclared identifiers | |
-| revive | Fast, configurable meta-linter | Yes |
+| revive | Fast, configurable meta-linter. Under `enable-all-rules` a rule's `arguments` are ignored, so threshold rules run at their defaults - `line-length-limit` 80, `max-public-structs` 5, `cognitive-complexity` 7, `cyclomatic` 10, `function-length` 50 statements / 75 lines - and `add-constant` flags `os.Exit(1)`; disable them by name, as the SKILL.md template does | Yes |
 | sloglint | log/slog code style | Yes |
 | thelper | Missing t.Helper() in test helpers | |
 | unconvert | Unnecessary type conversions | |
@@ -349,7 +349,7 @@ linters:
 
 ### Maximum (enable all, disable noisy ones)
 
-Pin the golangci-lint version exactly when using `all` - upstream: "It's important to have reproducible CI: don't start to fail all builds at the same time. With golangci-lint this can happen if you use option `linters.default: all` and a new linter is added" (docs/content/docs/welcome/install/ci.md). `version: latest` in the Action or a `brew upgrade` pulls in new linters unannounced; a minor pin like `v2.15` still floats across patch releases. Upstream calls a patch release "intended to not break your lint build", but patches bump linter versions, so pin the full `v2.15.0` when the build must be reproducible ("or even without `linters.default: all` when one upstream linter is upgraded").
+Pin the golangci-lint version exactly when using `all` - upstream: "It's important to have reproducible CI: don't start to fail all builds at the same time. With golangci-lint this can happen if you use option `linters.default: all` and a new linter is added" (docs/content/docs/welcome/install/ci.md). `version: latest` in the Action or a `brew upgrade` pulls in new linters unannounced; a minor pin like `v2.16` still floats across patch releases. Upstream calls a patch release "intended to not break your lint build", but patches bump linter versions, so pin the full `v2.16.0` when the build must be reproducible ("or even without `linters.default: all` when one upstream linter is upgraded").
 
 ```yaml
 linters:
@@ -485,7 +485,7 @@ Linters not bundled with golangci-lint can be compiled into a custom binary. Def
 
 ```yaml
 # .custom-gcl.yml
-version: v2.15.0
+version: v2.16.0
 name: custom-golangci-lint
 destination: ./bin
 plugins:
@@ -566,7 +566,7 @@ jobs:
           go-version: stable
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.15
+          version: v2.16
           # only-new-issues: true  # For incremental adoption
 ```
 
@@ -580,7 +580,7 @@ Key options:
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `version` | *(optional)* | e.g. `v2.15`, `v2.15.0`, or `latest`. Omitted, the action reads `github.com/golangci/golangci-lint/v2 vX` from `go.mod` in `working-directory`, then `version-file`, then falls back to `latest` (`src/version.ts`). A pin kept in a separate `-modfile=golangci-lint.mod` is invisible to it, so set `version:` explicitly |
+| `version` | *(optional)* | e.g. `v2.16`, `v2.16.0`, or `latest`. Omitted, the action reads `github.com/golangci/golangci-lint/v2 vX` from `go.mod` in `working-directory`, then `version-file`, then falls back to `latest` (`src/version.ts`). A pin kept in a separate `-modfile=golangci-lint.mod` is invisible to it, so set `version:` explicitly |
 | `args` | - | Extra CLI flags. Write `--timeout=10m`, not `--timeout 10m`: "Adding a `=` between the flag name and its value is important because the action parses the arguments on spaces." |
 | `version-file` | - | Read the version from `.golangci-lint-version` or `.tool-versions` |
 | `install-mode` | `binary` | `binary`, `goinstall`, or `none` (use a golangci-lint already on `PATH`, e.g. from mise). "`goinstall` is not recommended" |
@@ -588,6 +588,7 @@ Key options:
 | `working-directory` | repo root | "The golangci-lint working directory, useful for monorepos" |
 | `only-new-issues` | false | Show only new issues on PRs (needs `pull-requests: read`) |
 | `verify` | true | Run `config verify` before `run` when a config file exists |
+| `problem-matchers` | false | "Forces the usage of the embedded problem matchers" - inline annotations when the job installs Go without `actions/setup-go` (mise, a container) |
 | `experimental` | - | Comma-separated: `automatic-module-directories`, `no-run-logs-group` |
 | `cache-invalidation-interval` | 7 | Days before cache refresh |
 | `skip-save-cache` | false | Restore but don't save cache |
@@ -621,7 +622,7 @@ jobs:
           go-version: stable
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.15
+          version: v2.16
           working-directory: ${{ matrix.modules }}
 ```
 
@@ -631,7 +632,7 @@ The single-job alternative is `experimental: "automatic-module-directories"`, wh
 
 ### Other CI pieces
 
-- **govulncheck:** `golang/govulncheck-action@v1` takes `go-version-file`, `cache-dependency-path`, `work-dir`, and `output-format` (`text`, `json`, `sarif`). Only `text` gates the job - "Specifying the output format 'json' or 'sarif' will return success even if there are some vulnerabilities detected." Use `sarif` for the Security tab, `text` for a failing check. **`go-version-file` alone is silently ignored:** `go-version-input` defaults to `'stable'` and setup-go prefers `go-version` ("Both go-version and go-version-file inputs are specified, only go-version will be used"), so stdlib advisories are judged against the newest Go, not yours. Pass `go-version-input: ''` with it. The action also installs `govulncheck@latest`, and it cannot pass flags: its run line is fixed (`govulncheck -C "$WORK_DIR" -format "$OUTPUT_FORMAT" "$GO_PACKAGE"`, with the package input quoted as one argument), so `-test` ("analyze test files (only valid for source mode, default false)") and `-tags` never reach it, and test-only dependencies and tagged suites go unscanned. For a pinned scanner that sees them, use the plain `go install ...@v1.10.0` step from SKILL.md with `-test -tags=...`.
+- **govulncheck:** `golang/govulncheck-action@v1` takes `go-version-file`, `cache-dependency-path`, `work-dir`, and `output-format` (`text`, `json`, `sarif`). Only `text` gates the job - "Specifying the output format 'json' or 'sarif' will return success even if there are some vulnerabilities detected." Use `sarif` for the Security tab, `text` for a failing check. **`go-version-file` alone is silently ignored:** `go-version-input` defaults to `'stable'` and setup-go prefers `go-version` ("Both go-version and go-version-file inputs are specified, only go-version will be used"), so stdlib advisories are judged against the newest Go, not yours. Pass `go-version-input: ''` with it. The action also installs `govulncheck@latest`, and it cannot pass flags: its run line is fixed (`govulncheck -C "$WORK_DIR" -format "$OUTPUT_FORMAT" "$GO_PACKAGE"`, with the package input quoted as one argument), so `-test` ("analyze test files (only valid for source mode, default false)") and `-tags` never reach it, and test-only dependencies and tagged suites go unscanned. For a pinned scanner that sees them, use the plain `go install ...@v1.10.0` step from SKILL.md with `-test -tags=...`. Triage a finding with "'-show traces'" (full call stacks) or "'-show verbose'"; `-format openvex` emits Vulnerability EXchange statements for scanners that consume VEX; and `-mode extract` turns a binary into a small blob that can be scanned elsewhere with `-mode binary` (`cmd/govulncheck/doc.go` at v1.10.0).
 - **Keeping pins current:** "Renovate can update both the action and the `golangci-lint` version it uses" (action README) through its github-actions manager, which beats bumping the `version:` input by hand.
 - **just:** CI never runs the Justfile unless the job installs `just`. `extractions/setup-just@v4` (latest tag v4.0.0, input `just-version`) or `taiki-e/install-action@just`:
 
@@ -695,7 +696,8 @@ Run `golangci-lint migrate` to auto-convert v1 configs.
 | v2.13.1 | Linter bug fixes |
 | v2.13.2 | Cache-entropy fix; linter deps bumped (`staticcheck` 0.8.1, `iface` 1.5.1, `unparam`); `canonicalheader` moved to a temporary fork. No config-schema change |
 | v2.14.0 | gofumpt 0.11.0 -> 0.12.0; "fix: cache of facts reloading" (#6810, fixes #6807); "fix: ignore TextEdits outside the analyzed file" (#6816); revive 1.15.0 -> 1.17.0 (new rules `marshal-receiver`, `multiline-if-init`, `use-slices-concat`); gosec 2.29.0 "re-enable G407"; bodyclose `//bodyclose:handled` directive; `exhaustruct_v5` option `allow-empty-blank-assignments`. No new linters |
-| v2.15.0 | Linter bumps only, no new linters or formatters; still bundles gofumpt v0.12.0. `exhaustive` 0.13.0 -> 0.15.0 (renamed options, new messages, now a slow linter); errcheck 1.20.0 -> 1.30.0; wrapcheck 2.13.0; revive 1.17.1 (`add-constant` inspects more code); `govet-modernize` 0.52.0; gosec concurrency defaults to `GOMAXPROCS`; gofumpt deprecation warning now names both `extra.*` options (#6835). Current release |
+| v2.15.0 | Linter bumps only, no new linters or formatters; still bundles gofumpt v0.12.0. `exhaustive` 0.13.0 -> 0.15.0 (renamed options, new messages, now a slow linter); errcheck 1.20.0 -> 1.30.0; wrapcheck 2.13.0; revive 1.17.1 (`add-constant` inspects more code); `govet-modernize` 0.52.0; gosec concurrency defaults to `GOMAXPROCS`; gofumpt deprecation warning now names both `extra.*` options (#6835) |
+| v2.16.0 | No new linters. Cache salt adds `GOOS`/`GOARCH`/`CGO_ENABLED` (#6918) and splits the CompiledGoFiles/IgnoredFiles hash (#6919); dependency facts are no longer copied into each action (#6937, the v2.13 peak-memory regression #6822); removing an unused nolint no longer leaves an empty line. `exhaustive` 0.15.0 -> 0.18.0, gosec 2.29.0 -> 2.30.0, depguard 2.3.0, errchkjson 0.5.0, predeclared 0.4.0 (new report categories), `govet-modernize` 0.53.0. Current release |
 
 ## Upgrading the Pin
 
@@ -704,3 +706,5 @@ Run `golangci-lint migrate` to auto-convert v1 configs.
 **Upgrading to v2.14.0 surfaces new findings on unchanged code.** With `revive: enable-all-rules: true` the three new revive rules switch on automatically, and gosec re-enables G407, so budget a cleanup pass (or `disable` those rules) when bumping. #6816 fixes `--fix` corrupting code when an analyzer splits one fix's edits across files - #6671, where modernize `atomictypes` appended `b.go`'s edit onto the end of `a.go`; the fix drops the out-of-file edits rather than applying them ("Not the perfect fix, but good enough for now"), so such a fix now lands only in the reported file. Build after `--fix` and finish the other files by hand.
 
 **Upgrading to v2.15.0 breaks configs, not just code.** A config that sets the old `exhaustive` option names fails `config verify` (exit 3: `additional properties 'explicit-exhaustive-switch' ... not allowed`) even though the changelog says "The replaced options still exists, and partially works, but they are deprecated." - the embedded schema dropped them, and golangci-lint-action verifies before every run. Rename them in the same commit as the pin bump. revive 1.17.1 warns that `add-constant` "now inspects nested call arguments and function literal signatures (#1843), so existing projects may see new findings after upgrading", and `enable-all-rules` turns it on.
+
+**Upgrading to v2.16.0 surfaces findings on unchanged code.** exhaustive 0.18.0 stops honouring an `//exhaustive:ignore` separated from its switch by a blank line (verified: `0 issues.` on v2.15.0, `missing cases in expression switch` on v2.16.0) - move the directive to the line directly above. gosec 2.30.0 adds G125 and widens G706. No option was renamed, so existing configs still pass `config verify`.
