@@ -250,9 +250,12 @@ set dotenv-load
 export PATH := home_directory() + "/go/bin:" + env('PATH')
 
 # Keep in step with go.mod's toolchain line and CI's go-version
-export GOTOOLCHAIN := "go1.27.4"
+export GOTOOLCHAIN := "go1.27.5"
 
 binary := "myapp"
+
+# Fix locally, verify only in CI
+fix := if env('CI', '') == '' { '--fix' } else { '' }
 
 [private]
 default:
@@ -260,26 +263,11 @@ default:
 
 # ── Code Quality ──────────────────────────────────────────
 
-# Format all Go code
-[group('quality')]
-fmt:
-    golangci-lint fmt ./...
-
-# Check formatting (CI-safe, non-zero exit on diff)
-# Gate with the same tool that fixes - see the two-formatter footgun in SKILL.md
-[group('quality')]
-fmt-check:
-    golangci-lint fmt --diff ./...
-
-# Run linter
+# Lint and format: applies fixes locally, only reports in CI
+# One tool fixes and gates - see the two-formatter footgun in SKILL.md
 [group('quality')]
 lint:
-    golangci-lint run ./...
-
-# Run linter with auto-fix
-[group('quality')]
-lint-fix:
-    golangci-lint run --fix ./...
+    golangci-lint run {{ fix }} ./...
 
 # Run vulnerability check
 [group('quality')]
@@ -386,9 +374,9 @@ migrate-version:
 
 # ── CI ────────────────────────────────────────────────────
 
-# Full CI gate
+# The one gate: pre-commit, agents and CI all run this
 [group('ci')]
-check: fmt-check lint test
+check: lint test
     @echo "All checks passed"
 
 # CI test output with JUnit XML
@@ -408,26 +396,40 @@ clean:
 
 `tidy-check` is the gate form of `tidy` - per `go help mod tidy`, "The -diff flag causes tidy not to modify go.mod or go.sum but instead print the necessary changes as a unified diff. It exits with a non-zero code if the diff is not empty." `generate-check` does the same for generated code: it diffs fresh generator output against the committed files and names the fix when they differ, so a hand-edited or stale sqlc package or OpenAPI file fails the gate instead of drifting; keep only the lines for generators the repo has. `update-deps` needs `-t`: "When the -t and -u flags are used together, get will update test dependencies as well."
 
+**One gate verb, two scopes.** `check` is what every caller runs: the `fix` ternary makes `lint` repair what it can locally and only report under `CI=true`, and CI follows `just check` with `git diff --exit-code`. Once a whole-repo run is too slow for every commit, split it - a staged-only `check` that fixes (pre-commit) and a whole-repo `check-ci` that never fixes (pre-push and CI):
+
+```just
+# Staged packages only, fixing (pre-commit)
+[group('ci')]
+check:
+    git diff --cached --name-only -z --diff-filter=ACMR -- '*.go' | xargs -0 -r -n1 dirname | sort -u | tr '\n' '\0' | xargs -0 -r golangci-lint run --fix
+
+# Whole repo, verify only (pre-push and CI)
+[group('ci')]
+check-ci: tidy-check test
+    golangci-lint run ./...
+```
+
+Lint the *packages* of the staged files, never the bare file list: `golangci-lint run` rejects files from two directories, and one file of a multi-file package reports phantom `undefined:` typecheck errors. Prove `check-ci` changes nothing by diffing `git status --porcelain` before and after a run.
+
 `test-ci` leaves the test cache on: with `GOCACHE` restored across runs, packages a change cannot affect print `(cached)`. Add `-count=1` only for tests that read state Go cannot hash (network, the clock, binaries fetched at test time) or to re-prove a release.
 
 ## Lefthook Integration
 
-Lefthook can call `just` recipes in hooks:
+The hook runs the same recipe as CI, with no `glob` (a glob would skip it on commits touching no `.go` file) and without re-spelling any tool command:
 
 ```yaml
 # lefthook.yml
 pre-commit:
   commands:
-    fmt:
-      run: just fmt
-    lint:
-      glob: "*.go"
-      run: just lint
+    check:
+      run: just check
+      stage_fixed: true
 
 pre-push:
   commands:
-    check:
-      run: just check
+    check-ci:
+      run: just check-ci   # only with the two-scope split above
 ```
 
 Note the direction of the dependency: git invokes the hook binary directly, so lefthook must be installed and its config must sit at the repo root or in `.config/` for any of this to fire. A `just` recipe cannot rescue a misplaced `lefthook.yml`.
@@ -501,11 +503,11 @@ Under a `go.work` workspace the trap disappears - "In workspace mode, you can us
 
 **Fail fast on a missing tool with `require()`** (1.39.0) - it returns the executable's full path "or halt[s] with an error if no executable with `name` exists". Call it inside the recipe body, `{{ require("golangci-lint") }} run ./...`, so only that recipe fails; a top-level `tool := require(...)` assignment is evaluated for every recipe. The error names the missing binary instead of a bare `exit 127`.
 
-**A version-manager shim is a fourth install path**, alongside binary, Homebrew, and `go install`. If a tool is on PATH via mise, asdf, or similar and no version is pinned for the project, the recipe fails inside the shim rather than in the tool - `mise ERROR No version is set for shim: golangci-lint` - which reads like a Justfile bug. Pin the tool version in the version manager's config, or call an absolute path. just's master manual (a mise section added after 1.59.0, [#3751](https://github.com/casey/just/pull/3751)) gives the fix - `set dotenv-command := 'mise env'` plus `set dotenv-override`, which "is required, since `mise env` returns a value for the `PATH` variable, which is always already set". It adds "In non-interactive environments, `mise trust` should be run first." and notes that "`mise env` does not install missing tools", hence `set dotenv-command := 'mise install -q && mise env'`. `dotenv-command` cannot be combined with the template's `set dotenv-load`, so pick one.
+**A version-manager shim is a fourth install path**, alongside binary, Homebrew, and `go install`. If a tool is on PATH via mise, asdf, or similar and no version is pinned for the project, the recipe fails inside the shim rather than in the tool - `mise ERROR No version is set for shim: golangci-lint` - which reads like a Justfile bug. Pin the tool version in the version manager's config, or call an absolute path. just's master manual (a mise section added after 1.59.0, [#3751](https://github.com/casey/just/pull/3751)) gives the fix - `set dotenv-command := 'mise env'` plus `set dotenv-override`, which "is required, since `mise env` returns a value for the `PATH` variable, which is always already set". It adds "In non-interactive environments, `mise trust` should be run first." and notes that "`mise env` does not install missing tools", hence `set dotenv-command := 'mise install -q && mise env'`. `dotenv-command` cannot be combined with the template's `set dotenv-load`, so pick one. mise has a second trap: it sets `GOBIN` per Go version, so `go install` writes into that version's own install directory, and every installed tool (gotestsum, govulncheck) vanishes from `PATH` when mise switches Go - a hook then fails with `exit 127`. Run such tools as `go tool <name>`, or reinstall them at their pinned version (never `@latest`) after every Go bump.
 
-**One `GOTOOLCHAIN` for every recipe.** The `toolchain` line in `go.mod` is a floor, so a newer local `go` silently runs the gates on a different toolchain than CI (JSON error text, linter export-data floors, stdlib advisories all differ). `export GOTOOLCHAIN := "go1.27.4"` at the top of the Justfile pins every recipe in one place; bump it with `go.mod` and CI. To reproduce an older CI lint pin exactly, build that golangci-lint under CI's Go into a scratch `GOBIN` (`GOBIN=$tmp/bin GOTOOLCHAIN=go1.27.4 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0`) rather than adding it to `go.mod`.
+**One `GOTOOLCHAIN` for every recipe.** The `toolchain` line in `go.mod` is a floor, so a newer local `go` silently runs the gates on a different toolchain than CI (JSON error text, linter export-data floors, stdlib advisories all differ). `export GOTOOLCHAIN := "go1.27.5"` at the top of the Justfile pins every recipe in one place; bump it with `go.mod` and CI. To reproduce an older CI lint pin exactly, build that golangci-lint under CI's Go into a scratch `GOBIN` (`GOBIN=$tmp/bin GOTOOLCHAIN=go1.27.5 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0`) rather than adding it to `go.mod`.
 
-**`GOFLAGS=-trimpath` lets worktrees share one warm cache.** `-trimpath` "remove[s] all file system paths from the resulting executable", which also makes the build and test cache keys path-independent. Without it, every git worktree compiles and caches its own copy of the main module's packages, and of every test binary that links them (with `-race`, expensively), because the compile key hashes each package's absolute directory (`fmt.Fprintf(h, "dir %s\n", p.Dir)` in `cmd/go/internal/work/exec.go`). Dependencies are already shared: they build from the one `GOMODCACHE`, whose path is the same in every worktree:
+**`GOFLAGS=-trimpath` lets worktrees share one warm build cache.** `-trimpath` "remove[s] all file system paths from the resulting executable", which also makes the compile cache keys path-independent. Without it, every git worktree compiles and caches its own copy of the main module's packages, and of every test binary that links them (with `-race`, expensively), because the compile key hashes each package's absolute directory (`fmt.Fprintf(h, "dir %s\n", p.Dir)` in `cmd/go/internal/work/exec.go`). Dependencies are already shared: they build from the one `GOMODCACHE`, whose path is the same in every worktree. Test *results* are shared only for packages whose tests open no files: the test cache hashes each opened file by its absolute path, so a package that reads `testdata/` reruns (without recompiling) in every other directory - see the [Go Toolchain Reference](go-toolchain-reference.md):
 
 ```just
 export GOFLAGS := "-trimpath"
@@ -522,7 +524,9 @@ Set it at the top of the Justfile so `build`, `test`, and the linter's own packa
 - `export PATH` to include `$(go env GOPATH)/bin` so Go-installed tools are always available
 - Prefer `just` over `make` for Go projects: no `.PHONY`, better variable handling, cross-platform, readable syntax
 - Keep the Justfile to developer verbs - build, fmt, lint, test, generate, and one `check` that reproduces the CI gate. Steps only CI, release or deploy ever run stay inline in the workflow file, not wrapped in recipes or local composite actions. Short logic goes inline in a shebang recipe rather than a `scripts/` folder of bash wrappers; logic with real branching (prepare a database: check it is empty, migrate, seed) becomes a small Go command under `cmd/`
-- Several worktrees or agent lanes running `just check` on one host oversubscribe it: `go test ./...` starts up to `GOMAXPROCS` test binaries, each with `GOMAXPROCS` threads. Cap a concurrent gate with `GOMAXPROCS=N just check` (it lowers the default `-p` and `-parallel` too) and give each lane its own `TMPDIR`
+- Several worktrees or agent lanes running `just check` on one host oversubscribe it: `go test ./...` starts up to `GOMAXPROCS` test binaries, each with `GOMAXPROCS` threads. Cap a concurrent gate with `GOMAXPROCS=N just check` (it lowers the default `-p` and `-parallel` too) and give each lane its own `TMPDIR`. Go has no machine-wide limit across `go` processes - the jobserver proposal [golang/go#36868](https://github.com/golang/go/issues/36868) is still open - so this per-process cap is the only control
+- Judge a recipe by its own exit status. `just check 2>&1 | tail -40` reports `tail`'s status, so a failed gate reads as exit 0; `set shell := [... "pipefail" ...]` covers only lines inside recipes, not the shell that calls `just`. Write the output to a log and print the status first: `just check > gate.log 2>&1; echo rc=$?; tail -40 gate.log`
+- "`just` uses `sh` on Windows by default", so a Windows contributor needs a second, attributed shell line - `[windows]` above `set shell := ["powershell.exe", "-NoLogo", "-Command"]`. The older `set windows-shell` is deprecated
 
 ## Beyond the Basics
 
@@ -532,7 +536,9 @@ Surface worth knowing about, none of it needed for the Justfile above:
 |---------|--------------|
 | Agent skill | just ships its own: "A skill for agents is available in [skills/just] and may be installed manually or with `npx skills add casey/just --global`" |
 | `just-lsp` / `just-mcp` | An LSP server, and an MCP adapter - "just-mcp provides a model context protocol adapter to allow LLMs to query the contents of justfiles and run recipes" |
-| `[cache]` (1.54.0) | "Skip recipe invocations when a matching entry exists in the cache." Needs `set unstable` - "The `[cache]` attribute may only be used with script recipes and is currently unstable." 1.59.0 added `[cache(environment = EXPRESSION)]` to fold environment variables into the cache key |
+| `[cache]` (1.54.0) | "Skip recipe invocations when a matching entry exists in the cache." Needs `set unstable` - "The `[cache]` attribute may only be used with script recipes and is currently unstable." 1.59.0 added `[cache(environment = EXPRESSION)]` to fold environment variables into the cache key. State lives in "a directory named `.justcache` alongside the `justfile`" that "should not be committed" - gitignore it; `just --clean` removes it |
+| Aliases | `alias t := test` - "Aliases allow recipes to be invoked on the command line with alternative names" |
+| `-` sigil | `-rm coverage.out` - "causes recipe execution to continue even if the command returns a nonzero exit status"; suits a `clean` recipe |
 | `set lists` (1.53.0) | "Values may be lists of strings instead of strings. Currently unstable." |
 | `set guards` / `set lazy` (1.47.0) | Stable settings: `guards` - "Enable the `?` guard sigil on recipe lines."; `lazy` - "Don't evaluate unused variables." |
 | Remote and markdown justfiles | Run recipes from a URL, or keep them in fenced code blocks inside a Markdown file |

@@ -7,6 +7,32 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-09
+
+### Changed
+- Go `1.27.4` -> `1.27.5` (six stdlib security fixes, two amd64 miscompile fixes, and the fix for the 1.27.4 Rust-staticlib cgo regression). golangci-lint `v2.15.0` -> `v2.16.0`; v2.14.0 and later lint go1.27.5 code. lefthook `v2.2.4` -> `v2.3.2`.
+- **Breaking:** one gate verb. The Justfile's `fmt`, `fmt-check` and `lint-fix` recipes collapse into `lint` (`golangci-lint run {{ fix }}`, fixing locally and verify-only under `CI=true`), and the pre-commit hook runs `just check` instead of re-spelling tool commands. A staged-only `check` plus whole-repo `check-ci` split is documented for large repos.
+- SKILL.md trimmed from 40 KB to 24 KB: each footgun is now a short rule, and the detail moved to the references (toolchain pinning, govulncheck and CI workflow notes to the toolchain reference).
+- golangci-lint v2.16.0 salts its cache with `GOOS`, `GOARCH` and `CGO_ENABLED` (#6918); one cache per target is still the rule.
+- `.golangci.yml` belongs next to the `go.mod` the gates run from, not always at the repo root.
+- "Save caches only from `main`" now states its cost (cold PR runs) and when to let PRs save.
+- Container template pins `golang` and distroless by digest and lives under `ops/docker/` with its own `Dockerfile.dockerignore`.
+
+### Fixed
+- `-trimpath` shares compiled packages across worktrees, but not the results of tests that open files: the test cache hashes each opened file's absolute path. Tests reading a file younger than two seconds are never cached.
+- The revive template disabled only `confusing-results`; under `enable-all-rules` six threshold rules (`add-constant`, `cognitive-complexity`, `cyclomatic`, `function-length`, `line-length-limit`, `max-public-structs`) failed a hello-world project, and they are now disabled.
+- golang-migrate's out-of-order quote is from `GETTING_STARTED.md`, not issue #179; the gofumpt master backlog is 91 commits.
+
+### Added
+- golangci-lint v2.16.0 upgrade notes: exhaustive 0.18 ignores a `//exhaustive:ignore` separated by a blank line; the new nil-case option's documented name is silently ignored; gosec G125 and wider G706; `problem-matchers` action input; container-aware `concurrency: 0`.
+- err113's passing form (wrapped package sentinels); fixing gosec G115 in code; golangci-lint exit 5 `no go files to analyze` as a sandbox cache error.
+- lefthook: v2.3 output format, `root` path-boundary fix, NUL-separated file lists; pre-push jobs decide from the checked-out branch (#1612) and a per-ref `use_stdin` gate that skips tag pushes; `install` from a linked worktree; per-job `env` and `follow`; staged gitleaks scan as the first job.
+- Toolchain: `go list -f '{{.DefaultGODEBUG}}'` diffs, `-buildvcs=false` for agent builds, `go run`/`go tool` executable caching, `GOCACHEPROG` limits, `//go:embed` limits, `go doc pkg@version`, PGO via `default.pgo`, macOS 13 floor for Go 1.27 darwin binaries, govulncheck `-show`, VEX and `-mode extract`.
+- Testing: rerun the whole failed package before calling a flake; env-gated `t.Skip` behind a build tag instead; fix embedded-Postgres timeouts in the helper.
+- just: judging a gate by its own exit status, mise's per-version `GOBIN`, the Windows `shell` attribute, aliases, the `-` sigil, `.justcache`, the open jobserver proposal (golang/go#36868).
+
+Verified against: go@1.27.5, golangci-lint@v2.16.0, lefthook@v2.3.2
+
 ## [0.10.0] - 2026-11-28
 
 ### Fixed

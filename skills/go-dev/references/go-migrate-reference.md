@@ -76,7 +76,7 @@ migrations/
   20240405123456_create_users_table.down.sql
 ```
 
-Timestamps stop two developers from claiming the same number, but not out-of-order merges. migrate stores one current version and `up` walks forward from it (`readUp` calls `sourceDrv.Next(from)`, `migrate.go:532`), so a migration created on a long-lived branch and merged after a newer one sorts below the database's version and is never applied - with no error. Upstream: "two developers can create conflicting migrations, and the developer that created their migration later gets it merged to the repository first" ([#179](https://github.com/golang-migrate/migrate/issues/179)). Gate it in CI (see CI/CD Patterns below), and keep shared databases on `main`'s migrations only.
+Timestamps stop two developers from claiming the same number, but not out-of-order merges. migrate stores one current version and `up` walks forward from it (`readUp` calls `sourceDrv.Next(from)`, `migrate.go:532`), so a migration created on a long-lived branch and merged after a newer one sorts below the database's version and is never applied - with no error. Upstream's `GETTING_STARTED.md`: "two developers can create conflicting migrations, and the developer that created their migration later gets it merged to the repository first" (it links [#179](https://github.com/golang-migrate/migrate/issues/179)). Gate it in CI (see CI/CD Patterns below), and keep shared databases on `main`'s migrations only.
 
 For unix-epoch versions pass `-format unix` - "If the string `"unix"` or `"unixNano"` is specified, then the seconds or nanoseconds since January 1, 1970 UTC respectively will be used." Combining `-seq` with any non-default `-format` fails with "the seq and format options are mutually exclusive".
 

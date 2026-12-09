@@ -132,6 +132,8 @@ gotestsum --rerun-fails --packages="./..." -- -count=2 -args -update-golden
 
 With `--rerun-fails`, "if any of the `go test` args should be passed to the test binary, instead of `go test` itself, the `-args` flag must be used to separate the two groups of arguments."
 
+Prefer it over a hand-rolled rerun loop. It aborts after a panic - "rerun aborted because previous run had a suspected panic and some test may not have run" (`cmd/rerunfails.go:106`) - while a script that reruns only the failed test names passes falsely, because the panic killed the rest of the package binary before its other tests ran. A custom flake check reruns the whole failed package.
+
 ## Tools
 
 ### Find Slowest Tests

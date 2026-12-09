@@ -1,6 +1,6 @@
 # Go Testing Reference
 
-Covers Go testing best practices, patterns, and tooling as of Go 1.27.4 (November 2026).
+Covers Go testing best practices, patterns, and tooling as of Go 1.27.5 (December 2026).
 
 ## Table-Driven Tests
 
@@ -377,6 +377,8 @@ func TestSlow(t *testing.T) {
 }
 ```
 
+Never gate a test with `if os.Getenv("X") == "" { t.Skip(...) }`: the default suite then passes while silently skipping it, and catching that takes a `jq` pass over `go test -json`. A test that needs an environment goes behind a build tag (below), so nothing in the default run can skip.
+
 Make integration tests hermetic so they need no tag at all and run under `-race`: `testing/synctest` with an in-memory network injected through an `*http.Client` or dial option (see synctest below), and an embedded or per-test database (see the Postgres patterns below).
 
 ### Build tags for tests that need an environment
@@ -659,7 +661,7 @@ Why each piece:
 `Snapshot`/`Restore` is serial, and a container per test package multiplies startup and migrations by the package count. Two patterns stay fast under `t.Parallel()` and need no setup outside `go test`:
 
 - **One server, one database per test, cloned from a migrated template.** Migrate a template database once, then give every test its own `CREATE DATABASE ... TEMPLATE` copy - tens of milliseconds each, dropped in cleanup, no truncate or DELETE helpers. [pgtestdb](https://github.com/peterldowns/pgtestdb) packages this, keyed on a hash of the migrations. One repo's warm CI went from about 11 minutes to 2m41s.
-- **An embedded Postgres started by the test helper** ([embedded-postgres](https://github.com/fergusstrange/embedded-postgres)) when no server is available. In CI, cache its downloaded binaries under a fixed key, not one hashed from `go.mod`: otherwise every `go.mod` change sends every package's test process to download Postgres at once, and some time out.
+- **An embedded Postgres started by the test helper** ([embedded-postgres](https://github.com/fergusstrange/embedded-postgres)) when no server is available. In CI, cache its downloaded binaries under a fixed key, not one hashed from `go.mod`: otherwise every `go.mod` change sends every package's test process to download Postgres at once. When the helper still times out, fix the helper, not CI keys or Justfile environment: start its deadline after the server is up, and serialise the binary download and unpack behind a file lock so parallel packages do not race on it.
 
 Never start the database from a shell script or a CI step before the tests - the suite then fails for anyone who runs `go test` directly.
 
@@ -718,6 +720,8 @@ Those stay serial; Go runs a package's serial tests before releasing the paralle
 
 **Goroutine-count tests cannot run in parallel.** A `runtime.NumGoroutine()` delta is skewed by every neighbouring `t.Parallel()` test. Keep such tests serial, or prefer the Go 1.27 `goroutineleak` profile above, which asks about leaked goroutines rather than counting all of them.
 
+**Rerun the whole failed package before calling a failure a flake.** A rerun of just the failed test names (`-run '^TestX$'`) passes falsely when a panic aborted the package binary (its other tests never ran), when subtests were skipped, or when tests depend on each other. A package-level failure - a panic outside a test, `TestMain`, a build error - carries no test name in `go test -json`, so decide pass or fail from the exit code, not from per-test events. gotestsum's own `--rerun-fails` already refuses: "rerun aborted because previous run had a suspected panic and some test may not have run".
+
 **A `-run` that matches nothing passes.** `go test -run TestTypo ./...` reports `ok` with zero tests run, and an untagged `go test ./...` reports `ok` for packages whose tests sit behind `//go:build integration`. Validate a filter with `go test -list`, and diff the test inventory (`go test -list '.*' -tags=integration ./...`) before and after a refactor that moves tests or tags.
 
 **Unix socket paths have a length cap.** macOS allows 104 bytes for the whole path (`RawSockaddrUnix.Path [104]int8`), and `t.TempDir()` under macOS's long `$TMPDIR` plus the test name can exceed it, so `Listen("unix", ...)` fails with `invalid argument`. Create socket directories with `dir, err := os.MkdirTemp("/tmp", "sock") //nolint:usetesting // socket path length`, then `t.Cleanup(func() { os.RemoveAll(dir) })`: the template's usetesting flags `os.MkdirTemp` in tests by default.
@@ -766,4 +770,4 @@ go test -artifacts -outputdir=./out ./...  # Keep it under ./out instead of CWD
 
 **Files outside the module are never rechecked.** `cmd/go/internal/test/test.go`: "Do not recheck files outside the module, GOPATH, or GOROOT root." In a `go.work` repo, a test that reads a sibling module's source or `testdata/` keeps replaying a cached pass after those files change. Run such packages with `-count=1`, from a list kept in the Justfile.
 
-The cache key for files a test opens is their metadata, not their content: "Tests that open files within the package's module or that consult environment variables only match future runs in which the files and environment variables are unchanged", and "unchanged" is checked with `fmt.Fprintf(h, "stat %d %x %v %v\n", info.Size(), uint64(info.Mode()), info.ModTime(), info.IsDir())` (`cmd/go/internal/test/test.go`). A fresh CI checkout gives every file a new mtime, so packages whose tests read `testdata/` never hit the cache even with a restored `GOCACHE`. `GODEBUG=gocachetest=1` "causes the go command to print details of its decisions about whether to reuse a cached test result". To get hits in CI anyway, set each tracked file's mtime from its last commit time (or its content hash mapped to a fixed time) right after checkout.
+The cache key for files a test opens is their metadata, not their content: "Tests that open files within the package's module or that consult environment variables only match future runs in which the files and environment variables are unchanged", and "unchanged" is checked with `fmt.Fprintf(h, "stat %d %x %v %v\n", info.Size(), uint64(info.Mode()), info.ModTime(), info.IsDir())` (`cmd/go/internal/test/test.go`). The hashed name is absolute, so the same checkout in another directory misses too, `-trimpath` or not, and a file modified less than two seconds before the run makes the result uncacheable (`const modTimeCutoff = 2 * time.Second`). Keying on mtime instead of content is [golang/go#58571](https://github.com/golang/go/issues/58571), open. A fresh CI checkout gives every file a new mtime, so packages whose tests read `testdata/` never hit the cache even with a restored `GOCACHE`. `GODEBUG=gocachetest=1` "causes the go command to print details of its decisions about whether to reuse a cached test result". To get hits in CI anyway, set each tracked file's mtime from its last commit time (or its content hash mapped to a fixed time) right after checkout.
