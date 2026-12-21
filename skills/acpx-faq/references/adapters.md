@@ -51,7 +51,7 @@ the effective config.
   H=$(mktemp -d)
   ln -s ~/.codex/auth.json "$H/auth.json"      # same login; shares the refresh token
   cat > "$H/config.toml" <<'EOF'
-  model = "gpt-6.2-astra"
+  model = "gpt-6.3-astra"
   model_reasoning_effort = "medium"
   web_search = "disabled"
   mcp_optional_startup_grace_ms = 0

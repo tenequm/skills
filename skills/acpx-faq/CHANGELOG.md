@@ -4,6 +4,13 @@ All notable changes to this skill are documented in this file, following [Keep a
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-21
+
+### Changed
+
+- The codex recipe and the clean-room `config.toml` example use `gpt-6.3-astra`, which
+  replaced `gpt-6.2-astra` as the current Astra model in Codex.
+
 ## [0.14.0] - 2026-12-09
 
 Rebuilt around the typical lane: SKILL.md (47 KB -> 28 KB) is the runbook for codex, claude

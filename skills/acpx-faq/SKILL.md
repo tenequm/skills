@@ -2,7 +2,7 @@
 name: acpx-faq
 description: Run coding agents (codex, claude, agy) through the acpx ACP CLI - one-shot dispatch into named sessions you can watch live. Use before launching or prompting a subagent, or when a command fails, a session is missing, or a prompt is lost.
 metadata:
-  version: "0.14.0"
+  version: "0.14.1"
   categories: "agents, operations"
   topics: "acpx, acp, agent-orchestration, troubleshooting, headless-agents"
   upstream: "acpx@0.23.0, @agentclientprotocol/claude-agent-acp@0.116.0, @agentclientprotocol/codex-acp@2.13.0, agy@1.5.27, agy_acp_server@1.5.2"
@@ -160,7 +160,7 @@ across the three calls (sessions key on agent command + cwd + name).
 ```bash
 D=/abs/checkout; T=/abs/task; N=work; A=(acpx --cwd "$D")
 ( "${A[@]}" codex sessions ensure --name "$N" &&
-  "${A[@]}" codex set model gpt-6.2-astra -s "$N" &&
+  "${A[@]}" codex set model gpt-6.3-astra -s "$N" &&
   "${A[@]}" codex set reasoning_effort high -s "$N" &&
   "${A[@]}" --approve-all --timeout 5400 --suppress-reads codex -s "$N" -f "$T/brief.md" &&
   "${A[@]}" codex sessions close "$N" ) > "$T/lane.log" 2>&1; echo "exit=$?" >> "$T/lane.log"
