@@ -1,8 +1,8 @@
 ---
 name: acpx-faq
-description: Run coding agents (codex, claude, agy) through the acpx ACP CLI - one-shot dispatch into named sessions you can watch live. Use before launching or prompting a subagent, or when a command fails, a session is missing, or a prompt is lost.
+description: Run coding agents (codex, claude, agy) through the acpx ACP CLI - one-shot dispatch into named sessions you can watch live. Use before launching or prompting an acpx agent, or when an acpx command fails, a session is missing, or a prompt is lost.
 metadata:
-  version: "0.15.0"
+  version: "0.15.1"
   categories: "agents, operations"
   topics: "acpx, acp, agent-orchestration, troubleshooting, headless-agents"
   upstream: "acpx@0.27.1, @agentclientprotocol/claude-agent-acp@0.118.1, @agentclientprotocol/codex-acp@2.16.1, agy@1.6.1"
@@ -53,18 +53,23 @@ It catches auth and model errors before a fan-out. codex and agy reject an unadv
 quickest model list); claude warns and forwards it. Do not stall on whether a login offers
 a model: run this.
 
-**2. Write the brief** to a file and pass it with `-f` - never inline a long brief (the
-driving harness's classifier blocks on it, and so can a hook reading words like "secrets"
-or "approvals"). Executors inherit the user's global instruction files, so a rule like
-"ask before editing" ends a headless turn on a question, and "use an out-of-process
-executor" can launch a nested lane. Open every brief with:
+**2. Write the brief** to a file and pass it with `-f`: a long brief inline is hard to
+quote and leaves no record to review. The brief, and every file the agent reads, goes to
+that agent's vendor - keep out secrets and data the user has not cleared for that vendor.
+Settle scope and permissions with the user before launch: a headless turn has nobody to
+answer a question, and executors inherit the user's global instruction files, so a rule
+like "ask before editing" ends the turn on an unanswered question and "use an
+out-of-process executor" can launch a nested lane. Open every brief with:
 
-> Act now; do not stop to ask or end on a question. You are the executor: do not hand this
-> task to another agent (throwaway test sessions this brief asks for are the test, not
-> delegation). Wait for every subagent you start and write <result file> before your final
-> message; never end the turn with a background job or watcher running. If blocked, put
-> `BLOCKED: <what, where>` at the top of <result file>, dump everything gathered so far
-> below it, and end the turn.
+> You are the executor for this task. Approved by the user: <scope, and the actions you may
+> take without asking - e.g. edit files under <dir>, run tests, commit; no push>. Those
+> actions need no further confirmation; do not wait for replies mid-turn. An action outside
+> them is a blocker, not a judgment call. Do not hand this task to another agent
+> (throwaway test sessions this brief asks for are the test, not delegation). Wait for
+> every subagent you start and write <result file> before your final message; never end
+> the turn with a background job or watcher running. If blocked, put `BLOCKED: <what,
+> where>` at the top of <result file>, dump everything gathered so far below it, and end
+> the turn.
 
 Brief the outcome and where the data lives, not the commands. Keep a fix brief to the fix
 (no measurement tasks, no scope added mid-run). Stage costly inputs (transcripts, logs,
@@ -99,9 +104,8 @@ close by hand.
 
 **5. Verify** with the result file, not the exit code (Rules 5). After a lane that edits a
 checkout also run `git -C "$D" status --porcelain` and `git -C "$D" log --oneline
-origin/main..HEAD` - a lane can report a commit or push it never made. Delete or rename
-the old result file before a relaunch, in its own call: Claude Code's removal check refuses
-an `rm` of a variable path inside the launch line and blocks the whole launch.
+origin/main..HEAD` - a lane can report a commit or push it never made. Rename the old
+result file aside before a relaunch, as its own step rather than inside the launch line.
 
 **6. Tear down.** The chain closes the session; a failed turn (exit 3 or 5) skips the
 close and leaves it open for recovery. `acpx <agent> sessions list --local | rg -v closed`
@@ -133,10 +137,12 @@ with costly context (finished review reports) resumes with `sessions ensure --na
    - **claude** starts in the Claude settings' `permissions.defaultMode` (the adapter reads
      the user's `settings.json` itself, even without `ACPX_CLAUDE_INCLUDE_USER_SETTINGS`).
      With none set it starts in `auto` on adapter 0.101.0+ (a pin, adapters.md) and in
-     `default` on the built-in 0.100. `acceptEdits` / `auto` approve edits without asking,
-     so only what the mode escalates (in `auto`, also what the classifier cannot check)
-     reaches acpx: `--deny-all` refuses those (exit 5), and an auto-approved edit never
-     asks. Pass `--approve-all` on every prompt so escalations are not denied.
+     `default` on the built-in 0.100. `acceptEdits` / `auto` apply edits with no
+     permission request, so only what the mode escalates (in `auto`, also what its
+     classifier cannot check) reaches acpx: `--deny-all` refuses those (exit 5).
+     `--approve-all` grants them all - shell, network and MCP actions included, not only
+     files under `--cwd` - so pass it only for a task the user approved, in a checkout
+     scoped to it.
    - **codex** modes are `read-only`, `workspace-write`, `agent` (default),
      `agent-full-access` and `permission-profile:<id>`. Writes inside the sandbox (`--cwd`
      plus temp dirs) raise no request, so `--deny-all` still writes. Outside it they fail
@@ -167,8 +173,12 @@ with costly context (finished review reports) resumes with `sessions ensure --na
 ## Per agent
 
 `D` is the checkout the agent works in, `T` a task directory holding `brief.md`, the log
-and the result file, `N` the session name. The array keeps cwd, agent and config identical
-across the three calls (sessions key on agent command + cwd + name).
+and the result file, `N` the session name. The array keeps cwd, agent and config
+identical across the three calls (sessions key on agent command + cwd + name). The recipes
+pass `--approve-all` because a headless turn has nobody to answer a permission request:
+run them only for a task the user approved, with `D` a worktree or scratch directory
+scoped to it (Rules 4). Model ids are examples: each runs on the user's own account with
+that vendor and bills there.
 
 ### codex
 
@@ -185,12 +195,12 @@ One-shot: `acpx --cwd "$D" --model <id> --approve-all codex exec --config-option
 reasoning_effort=low -f "$T/brief.md"`.
 
 - **Commits in a linked worktree, or network**: `export INITIAL_AGENT_MODE=agent-full-access`
-  before the chain (Rules 4).
-- **OpenAI's content filter kills benign turns** that end clean (`[done] end_turn`, exit
-  0). Vocabulary like race / sweep / exploit / attack in a filename, comment or prompt
-  triggers it. Read the transcript tail before believing completion; recover by
-  re-prompting the same `-s <name>` with the artifact renamed neutrally and the remaining
-  steps listed.
+  before the chain (Rules 4) - no sandbox at all, so only for an approved task in a
+  checkout scoped to it.
+- **OpenAI's content filter can stop a turn that still ends clean** (`[done] end_turn`,
+  exit 0); security vocabulary in a filename, comment or prompt has triggered it on
+  ordinary work. Read the transcript tail before believing completion, and report a
+  filter stop to the user with what was finished rather than working around it.
 - A model id the adapter or account lacks fails `Invalid params`, or a 400 that still ends
   clean - preflight. The built-in `^2.14.1` can resolve below 2.16.0; pin it (adapters.md).
 - `exec` saves no session; `tail -f` the newest
@@ -225,7 +235,7 @@ One-shot: `claude exec --config-option effort=high -f "$T/brief.md"`.
   result. Brief it to start the job with its Bash tool's `run_in_background` into a log,
   then wait in foreground loops of at most ~9 minutes, re-entered until done:
   `until rg -q '^DONE' job.log || [ $SECONDS -gt 500 ]; do sleep 15; done`. Cap the total
-  and write `BLOCKED:` past it. Only long single sleeps (`sleep 90`) are refused.
+  and write `BLOCKED:` past it.
 - **Subagents inside a child work**, but one spawned in the background can outlive the
   turn the same way - the preamble's "wait for every subagent" line is what prevents it.
 
@@ -244,8 +254,9 @@ registry now ships the same CLI. The built-in `antigravity` agent still runs the
 also gives `acpx antigravity -s <n>`. The built-in `gemini` agent is the public Gemini
 CLI, a different product.
 
-- **`--approve-all` is mandatory.** Without it every write is refused: exit 5 (or a stall
-  to exit 3), with `[done] end_turn` still printed and no report. A lane writes without it
+- **Writes need `--approve-all`** (with the scope rule in Rules 4). Without it every write
+  is refused: exit 5 (or a stall to exit 3), with `[done] end_turn` still printed and no
+  report. A lane writes without it
   only when agy's own `toolPermission` is `always-proceed` - do not rely on that.
 - **Never pass a positional agent with `--agent`** (exit 2). With a named session, pass
   the identical `--agent` string on ensure, prompt and close.
@@ -404,14 +415,15 @@ P=$(pgrep -d, -f "$PAT") && ps -o pid,ppid,etime,rss,comm -p "$P"   # no args co
 - `close` returns before `npm exec` / `node` exit - poll for ~10 s before calling anything
   a straggler. Other people's runs count too; scope with `lsof -a -d cwd -Fn -p <pid>`
   (adapter and agent run in `--cwd`).
-- **A straggler gets a plain `kill <owner pid>`**; SIGTERM normally takes the stack down
-  within seconds. A hung stack can ignore it: `kill -9` each pid still there after ~15 s.
-  A mid-turn kill loses the turn: `Queue owner disconnected before prompt completion;
-  outcome unknown`.
+- **A straggler of your own run gets a plain `kill <owner pid>`**; SIGTERM normally takes
+  the stack down within seconds. A hung stack can ignore it: `kill -9` each pid still
+  there after ~15 s. A mid-turn kill loses the turn: `Queue owner disconnected before
+  prompt completion; outcome unknown`.
 - Closed records persist indefinitely; `sessions prune --older-than 7 --include-history`
-  on a cadence (the event streams are the bulk of `~/.acpx/sessions`). Throwaway children
-  in scratch dirs also leave `~/.claude/projects/<cwd-slug>/`, a trust entry in
-  `~/.claude.json` and codex rollouts; prune cleans only acpx's records.
+  on a cadence deletes those records and their history (the event streams are the bulk of
+  `~/.acpx/sessions`). Throwaway children in scratch dirs also leave
+  `~/.claude/projects/<cwd-slug>/`, a trust entry in `~/.claude.json` and codex rollouts;
+  prune cleans only acpx's records.
 
 ## MCP
 

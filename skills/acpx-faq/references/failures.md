@@ -95,8 +95,9 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
     plus `CLAUDE_CODE_OAUTH_TOKEN`.
   - codex: parallel lanes on one login race on refresh-token rotation - preflight once,
     then stagger launches. After the race a fresh `codex login` is not enough: codex's
-    shared `app-server-daemon` processes keep serving the dead token (`Your access token
-    could not be refreshed ...`) - stop them, then relaunch about 60 s apart.
+    shared `app-server-daemon` processes keep serving the invalidated login:
+    `Your access token could not be refreshed ...`. Stop your own codex daemons, then
+    relaunch about 60 s apart.
   - Other agents (`grok-build`): log in with the agent's own CLI.
   - A failed `ensure && prompt` leaves the record open - close it.
 - `RUNTIME: Unable to validate model: Could not resolve authentication method` (claude) -
@@ -196,8 +197,9 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
   startup timed out before initialize completed` - you used the built-in `gemini` agent
   (the public Gemini CLI, a different product); use agy.
 - `could not find doneCh for checkpoint` - a legacy `.par` server death mid-checkpoint broke a
-  saved conversation; the only reported recovery is deleting
-  `~/.gemini/antigravity-acp/conversations/<id>.db`. Prefer `exec` with agy.
+  saved conversation; the only reported recovery is moving
+  `~/.gemini/antigravity-acp/conversations/<id>.db` aside, which loses that conversation's
+  history (keep the file until the new run works). Prefer `exec` with agy.
 
 ## Other
 
