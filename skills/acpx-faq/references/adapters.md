@@ -65,28 +65,32 @@ plus process essentials):
 - **Handing off to a human TUI**: `sessions close` first, then `codex resume <id>` -
   `agentSessionId` from `sessions show` when it prints one, else `sessionId` (the ordinary
   codex rollout id).
-- **Clean-room run** - `--mcp-config` cannot stop codex's own `config.toml` servers, and
-  the global `AGENTS.md` lives in the codex home, so give the job its own home and keep
-  only the login:
 
-  ```bash
-  D=/abs/job/dir
-  H=$(mktemp -d)
-  ln -s ~/.codex/auth.json "$H/auth.json"      # same login; shares the refresh token
-  cat > "$H/config.toml" <<'EOF'
-  model = "gpt-6.3-astra"
-  model_reasoning_effort = "medium"
-  web_search = "disabled"
-  mcp_optional_startup_grace_ms = 0
+### codex clean-room run
 
-  [features]
-  shell_tool = false
-  EOF
-  CODEX_HOME="$H" acpx --cwd "$D" --approve-all --timeout 1800 codex exec -f "$D/brief.md"
-  ```
+`--mcp-config` cannot stop codex's own `config.toml` servers, and the global `AGENTS.md`
+lives in the codex home, so give the job its own home and keep only the login. The job
+gets no shell and no web search; `--approve-all` then grants only what the job's own MCP
+servers request, so add only servers the user approved for it.
 
-  Add the servers the job may use as `[mcp_servers.<name>]` tables. Rollouts land under
-  `$H/sessions/YYYY/MM/DD/`. Ask the model to list its tools before trusting the setup.
+```bash
+D=/abs/job/dir
+H=$(mktemp -d)
+ln -s ~/.codex/auth.json "$H/auth.json"      # same login; shares the refresh token
+cat > "$H/config.toml" <<'EOF'
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
+web_search = "disabled"
+mcp_optional_startup_grace_ms = 0
+
+[features]
+shell_tool = false
+EOF
+CODEX_HOME="$H" acpx --cwd "$D" --approve-all --timeout 1800 codex exec -f "$D/brief.md"
+```
+
+Add the servers the job may use as `[mcp_servers.<name>]` tables. Rollouts land under
+`$H/sessions/YYYY/MM/DD/`. Ask the model to list its tools before trusting the setup.
 
 ## claude
 
@@ -125,7 +129,7 @@ plus process essentials):
   command and those two in `env` (Per-agent environment). On macOS a fresh HOME hides the
   login Keychain (`Could not resolve authentication method`) - keep HOME.
 - **Clean-room run** - put the run directory outside `$HOME` (no ancestor CLAUDE.md) and
-  give it a project deny list; without the user-settings variable, the `--mcp-config`
+  give it a project deny list in that new temp directory (tools the job must not use); without the user-settings variable, the `--mcp-config`
   array names the only servers the job gets:
 
   ```bash
@@ -154,8 +158,9 @@ new one.
   subcommand: `--agent "agy acp --gemini-dir /abs/home"`. Before it (`agy --gemini-dir X
   acp`) agy 1.6.1 exits 2 with `flags provided but not defined`.
 - **Other flags** (`agy acp --help`): `--process-per-session` (an isolated worker per
-  session), `--dangerously-skip-permissions`, `--sandbox` (terminal restrictions),
-  `--add-dir`, `--log-file`, `--login` (interactive sign-in, then exit).
+  session), `--sandbox` (terminal restrictions), `--add-dir`, `--log-file`, `--login`
+  (interactive sign-in, then exit), and `--dangerously-skip-permissions` (avoid: it grants
+  every action with no request reaching acpx).
 - **Models follow the sign-in** - a bad `--model` lists this sign-in's ids. A Workspace
   Google sign-in gets the Starter Quota (a few models, a weekly limit). Vertex billing
   reaches the rest, per token, by starting the server with `AGY_ADC_AUTH=true`,
@@ -179,11 +184,12 @@ under `~/.local/lib/antigravity-acp/` gets no more updates - move to `agy acp`. 
   `agents.antigravity.argv`, or use `--agent <path>`. Keep it beside its
   `localharness_external` helper from the same release (a missing helper only logs
   `Localharness not found.` and carries on), or point `ANTIGRAVITY_HARNESS_PATH` at it.
-- **Auth needs `auth.type` in `<GEMINI_HOME>/antigravity-acp/settings.json`** (one-time):
+- **Auth needs `auth.type` in `<GEMINI_HOME>/antigravity-acp/settings.json`** (one-time;
+  add the key by hand if the file already exists - this creates it only when absent):
 
   ```bash
-  mkdir -p ~/.gemini/antigravity-acp
-  echo '{"auth":{"type":"oauth-personal"}}' > ~/.gemini/antigravity-acp/settings.json
+  F="${GEMINI_HOME:-$HOME/.gemini}/antigravity-acp/settings.json"
+  mkdir -p "$(dirname "$F")" && [ -e "$F" ] || echo '{"auth":{"type":"oauth-personal"}}' > "$F"
   ```
 
   Without it: immediate `[error] RUNTIME: Authentication required` (exit 1). With it but

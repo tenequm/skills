@@ -4,6 +4,27 @@ All notable changes to this skill are documented in this file, following [Keep a
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-21
+
+### Changed
+
+- The brief section gives the reasons for a brief file (quoting, a reviewable record), adds
+  a vendor-privacy note, and settles scope and permissions with the user before launch;
+  the executor preamble names the approved scope and actions, and anything outside them
+  ends the turn as `BLOCKED:`.
+- `--approve-all` and `agent-full-access` are explained where used: they grant every
+  escalated action, so they are for a task the user approved, in a checkout scoped to it.
+  The recipes say model ids are examples billed to the user's own account.
+- A codex content-filter stop is reported to the user.
+- The description's trigger is limited to acpx commands and agents.
+- The codex clean-room example is its own section, with its heredoc at column 0.
+
+### Fixed
+
+- The legacy agy `.par` auth step no longer overwrites an existing `settings.json` and
+  honors `GEMINI_HOME`; the `doneCh` recovery moves the conversation file aside and warns
+  that its history is lost; `sessions prune` notes that it deletes history.
+
 ## [0.15.0] - 2026-12-21
 
 Refreshed for acpx 0.27.1. Every changed recommendation that can be reproduced on demand was
@@ -525,7 +546,7 @@ Verified against: acpx 0.19.1, claude-agent-acp 0.76.0, agy 1.2.8, agy_acp_serve
 
 - agy: provenance of `agy_acp_server.par` - shipped by the Antigravity install, sha512-verified
   against Google's manifest, never downloaded by acpx or by this skill. Build
-  `20260818_01_RC01` is pinned and self-updates nothing. Clears the Socket alert on unverified
+  `20260818_01_RC01` is pinned and does not update itself. Clears the Socket alert on unverified
   executable provenance.
 - agy: Linux / NixOS section - the `--uid=` wrapper, the mandatory `SSL_CERT_FILE` export, and
   installing `agy` by hand rather than piping the installer (its `agy install` step writes to
