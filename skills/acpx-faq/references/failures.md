@@ -26,8 +26,9 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
 - `⚠ No acpx session found (searched up to <dir>)` (exit 4) - `-s` never creates:
   `sessions ensure --name <n>` first; confirm `--cwd` is inside the same repo boundary
   (the walk stops at the nearest `.git` directory or file).
-- `No named session "<n>" for cwd <cwd> and agent <agent>` (exit 1) - `sessions
-  close|show` with a wrong name, cwd or agent command; `sessions list --local`.
+- `No named session "<n>" for cwd <cwd> and agent <agent>` (exit 1, `RUNTIME`, never
+  `NO_SESSION`) - `sessions close|show|history|watch` with a wrong name, cwd or agent
+  command; `sessions list --local`.
 - `SESSION_RECORD_MISMATCH` (exit 4) - `prompt --expect-record <id>` named a different
   record than `-s` resolved; nothing was queued.
 - `Failed to resume ACP session <id>: Internal error` - `--resume-session` got a record
@@ -35,14 +36,22 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
   `sessionId:`.
 - `Cannot replay saved model "<id>": ...` - the adapter no longer advertises the model a
   saved session was created with (a pin change); start a new session.
+- `Failed to replay saved session config option <key> = "<value>" ...`
+  (`SESSION_CONFIG_OPTION_REPLAY_FAILED`) - a saved `set` value the agent no longer offers
+  (codex `fast-mode on` after the 2.x bump); every reconnect fails until `set <key>
+  <advertised value>` replaces it, or start a new session.
 - `already has an active writer (code -32600)` - `codex resume` while acpx still owns the
   thread; `sessions close <n>` first.
 - `Prompt file not found: <path>` / `Prompt file is not a file: <path>` (exit 1) - a
   relative `-f` resolves against `--cwd`.
 - `Working directory is unavailable: <cwd>` - the `--cwd` was removed or is unreadable. A
   session whose cwd you deleted still closes with `--cwd <old path>`.
-- `exec subcommand is disabled by configuration (disableExec: true)` (exit 1) - a config
-  or `.acpxrc.json` sets `disableExec`; use a named session.
+- `exec subcommand is disabled by configuration (disableExec: true)` (exit 1,
+  `EXEC_DISABLED`) - a config or `.acpxrc.json` sets `disableExec`, which blocks `compare`
+  too; use a named session.
+- `Agents "<a>" and "<b>" use the same command with different environments` (exit 1) -
+  per-agent `env` keys on a command another agent shares; give that agent its own
+  command (adapters.md).
 - `Path is outside allowed cwd subtree` - file I/O the agent delegates to acpx (ACP
   `fs/*`) is confined to `--cwd`; symlinks out are refused, and under `--deny-all` even
   reads fail. `--no-fs` hands I/O back to the agent.
@@ -68,14 +77,17 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
   supported` that still ends `[done] end_turn` (codex) - a stale adapter, or an account
   that lacks the model (adapters.md).
 - `Unknown config option: reasoning_effort (ACP -32602)` - that is codex's knob; claude's
-  is `effort`, agy's `thinking_level`.
+  is `effort`, agy's `thought_level` (`thinking_level` is accepted too).
 - `Thinking level "<v>" is not offered for model "<name>"` (agy) - pick a level that
   model offers.
+- `Agent rejected session/set_config_option for "fast-mode"="on": Invalid params` (codex
+  2.x) - the values are `off`, `fast`, `ultrafast`.
 
 ## Auth and quota
 
-- `Authentication required` (exit 1) - the agent's own login is missing or expired.
-  - agy registry server: no `auth.type` in its `settings.json` (adapters.md).
+- `Authentication required` (exit 1, `detailCode=AUTH_REQUIRED`) - the agent's own login
+  is missing or expired.
+  - agy legacy `.par` server: no `auth.type` in its `settings.json` (adapters.md).
   - claude: `OAuth session expired` (`QUEUE_RUNTIME_PROMPT_FAILED`), or at session start
     `Unable to validate model: OAuth refresh token is no longer valid; run /login` - log in
     again under the same config dir. `this login reached its time limit and cannot be
@@ -99,8 +111,8 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
   transient. It lands mid-turn and stops every lane on that login: stop the fan-out, do
   not retry before the reset; switch account or model, or re-prompt the open session after
   the reset (match on `hit your`, not the detail code).
-- `invalid_rapt` in agy's `cli.log` - the ADC login lapsed: `gcloud auth
-  application-default login`.
+- `invalid_rapt` in agy's `antigravity-cli/log/acp-server-*.log` - the ADC login lapsed:
+  `gcloud auth application-default login`.
 
 ## Queue owner
 
@@ -126,21 +138,29 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
 - `QUEUE_SHARED_RUNTIME_UNSUPPORTED` - an owner started by a pre-0.19 acpx that the
   current one cannot verify: wait for idle expiry or close it. Close owners before
   upgrading acpx.
+- `Invalid queue request` (`QUEUE_REQUEST_INVALID`, exit 1) - a newer request (`steer`)
+  sent to an owner an older acpx started; nothing was sent. Close the session (or let it
+  idle out) and retry.
 - Owners lingering with no `--ttl 0` on the command line - `acpx --cwd <dir> config show`:
   a `ttl` key in `~/.acpx/config.json` or the project's `.acpxrc.json` sets the default
   idle TTL, and `"ttl": 0` disables the self-reap for every invocation it covers.
 
 ## Timeouts and limits
 
-- `Timed out after <ms>ms` (exit 3) - the wall clock ran out, not a stuck agent; check
-  `sessions show` for `lastActivity`. Partial, uncommitted work stays in the cwd - say so
-  in the relaunch prompt. An adapter-side timeout surfaces as exit 1 instead.
+- `Timed out after <ms>ms` (exit 3) - the wall clock ran out; check `sessions show` for
+  `lastActivity`. Partial, uncommitted work stays in the cwd - say so in the relaunch
+  prompt. An adapter-side timeout surfaces as exit 1 instead. A log that stops at
+  `[client] initialize (running)` is an adapter that never started: claude has no
+  initialize deadline (only Gemini does), so on an overloaded host it burns the whole
+  `--timeout` - defer launches instead. A turn stuck on one model request that never
+  returns also shows no error until the timeout.
 - `Claude ACP session creation timed out before session/new completed.` (exit 3,
   `CLAUDE_ACP_SESSION_CREATE_TIMEOUT`) - `session/new` has its own 60 s deadline,
   independent of `--timeout` (its hint naming `--timeout` is wrong); a heavy MCP set or a
   cold npx cache trips it. Raise `ACPX_CLAUDE_ACP_SESSION_CREATE_TIMEOUT_MS`.
-- `ACP message exceeded ACPX_MAX_ACP_MESSAGE_BYTES (<n> bytes)` (exit 1) - incoming ACP
-  messages cap at 64 MiB; the variable raises it, `0` disables.
+- `ACP message exceeded ACPX_MAX_ACP_MESSAGE_BYTES (<n> bytes)` (exit 1,
+  `ACP_MESSAGE_TOO_LARGE`) - incoming ACP messages cap at 64 MiB; the variable raises it,
+  `0` disables.
 - `Permission prompt unavailable in non-interactive mode` (exit 5) -
   `--non-interactive-permissions fail` stops at the first request instead of denying it.
 
@@ -150,14 +170,23 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
   named server objects, not the standard object-keyed map.
 - `MCP config file not found: <path>` (exit 1) - a relative `--mcp-config` resolves
   against `--cwd`.
+- `[acpx] Skipped MCP servers whose transport the agent did not advertise: <name> (sse)`
+  (stderr, text format only; the turn exits 0 without that server) - codex and `agy acp`
+  take HTTP, not SSE.
 - `The MCP server '<name>' failed to initialize` (agy, exit 0) - a legacy stdio server
   that aborts on agy's `server/discover` probe; fix the server or reach it over HTTP.
 
 ## agy
 
-- `Failed to spawn agent command: agy_acp_server.par` (exit 1) - the built-in
-  `antigravity` with the `.par` off PATH; use `--agent "agy acp"` or see adapters.md.
-- A stall at `[client] session/new (running)` until timeout (exit 3) - the registry
+- `Failed to spawn agent command: agy_acp_server.par` (exit 1, `AGENT_SPAWN_ENOENT`) - the
+  built-in `antigravity` with the legacy `.par` off PATH; use `--agent "agy acp"` or
+  `agents.antigravity.argv: ["agy","acp"]` (adapters.md). Any `--agent` or `argv` whose
+  executable, interpreter or cwd is missing gets the same detail code.
+- `Agent does not advertise _session/steering; nothing was sent.`
+  (`ACP_STEERING_UNSUPPORTED`, exit 1) - `steer` into a running agy turn; `cancel` and
+  re-prompt instead. On an idle session `steer` fails first with `No running turn to
+  steer` (`ACP_TURN_NOT_ACTIVE`) for every agent.
+- A stall at `[client] session/new (running)` until timeout (exit 3) - the legacy `.par`
   server has `auth.type` set but was never signed in; sign in once interactively.
 - `502 Bad Gateway: Failed to connect to backend API` (exit 0) - missing CA bundle on
   NixOS (adapters.md).
@@ -166,7 +195,7 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
 - `RUNTIME: This client is no longer supported for Gemini Code Assist`, or `Gemini CLI ACP
   startup timed out before initialize completed` - you used the built-in `gemini` agent
   (the public Gemini CLI, a different product); use agy.
-- `could not find doneCh for checkpoint` - a registry-server death mid-checkpoint broke a
+- `could not find doneCh for checkpoint` - a legacy `.par` server death mid-checkpoint broke a
   saved conversation; the only reported recovery is deleting
   `~/.gemini/antigravity-acp/conversations/<id>.db`. Prefer `exec` with agy.
 

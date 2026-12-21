@@ -4,6 +4,57 @@ All notable changes to this skill are documented in this file, following [Keep a
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-21
+
+Refreshed for acpx 0.27.1. Every changed recommendation that can be reproduced on demand was
+run live against acpx 0.27.1 with claude-agent-acp 0.118.1, codex-acp 2.16.1 and agy 1.6.1;
+the rest (an `initialize` hang under load, a stack that ignores SIGTERM, codex-acp's
+provider-failure handling, `[compaction]` lines) is from source and lane history.
+
+### Changed
+
+- **Breaking:** the floor is acpx 0.27.1 (`steer`, codex-acp 2.x built in, agy questions
+  cancelled since 0.24.0).
+- Built-in adapters: codex `^2.14.1`, claude `^0.100.0` (Claude Code 2.1.316). Pin examples:
+  claude-agent-acp 0.118.1 (Claude Code 2.1.347), codex-acp 2.16.1 (`@openai/codex
+  ^0.178.0`; 2.16.0+ fails a turn on a terminal provider error). Recipe model
+  `claude-opus-5-5`.
+- claude start mode: the adapter reads `permissions.defaultMode` from the user's
+  `settings.json` itself, even without `ACPX_CLAUDE_INCLUDE_USER_SETTINGS`; with none set,
+  0.101.0+ starts in `auto` and the built-in 0.100 in `default`.
+- agy 1.6.1: effort is `thought_level` (`thinking_level` still accepted); `--gemini-dir`
+  and `--app-data-dir` now go after `acp`; ACP logs live in
+  `antigravity-cli/log/acp-server-*.log`.
+- The ACP registry ships the Antigravity CLI (`antigravity acp`), not
+  `agy_acp_server.par`; the `.par` section is now legacy, with
+  `agents.antigravity.argv: ["agy","acp"]` as the named-agent alternative to `--agent`.
+- Scope: a stateless one-shot of one agent on the launcher's own login is simpler as that
+  CLI's headless mode (`claude -p`).
+
+### Added
+
+- `acpx <agent> steer -s <n> "text"` for claude and codex, with its exit-1 codes
+  (`ACP_TURN_NOT_ACTIVE`, `ACP_STEERING_UNSUPPORTED` on agy, `QUEUE_REQUEST_INVALID`
+  against an older owner).
+- Per-agent `env` / `envAllow` / `envBlock` (named agents only, distinct command
+  required); unadvertised MCP transports skipped with a text-format-only stderr warning;
+  `[compaction]` log lines; `--append-system-prompt` (claude, agy); `set-mode` kept across
+  respawns; codex `fast-mode` values; saved-config replay failures; detail codes
+  `AUTH_REQUIRED`, `AGENT_SPAWN_ENOENT`, `EXEC_DISABLED`, `ACP_MESSAGE_TOO_LARGE`.
+- Usage: sizing `--timeout` and the wrapping `timeout -k`; user settings carry
+  `effortLevel`; subagents keep their own model; resuming an early-ended lane under a new
+  name; stale-result cleanup outside the launch line; host sleep; no `sleep N; <check>`
+  from the driver; harness identity variables leak too.
+
+### Fixed
+
+- A `Timed out` whose log stops at `[client] initialize` is an adapter that never started
+  (only Gemini has an initialize deadline), not a slow turn.
+- A hung stack can ignore SIGTERM: escalate to `kill -9`.
+- agy writes without `--approve-all` when agy's own `toolPermission` is `always-proceed`.
+
+Verified against: acpx 0.27.1, claude-agent-acp 0.118.1, codex-acp 2.16.1, agy 1.6.1.
+
 ## [0.14.1] - 2026-12-21
 
 ### Changed

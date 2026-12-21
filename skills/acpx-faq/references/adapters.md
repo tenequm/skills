@@ -1,7 +1,8 @@
 # Adapters, pins, accounts and clean-room runs
 
-What a typical lane never touches: which adapter build runs, model-id quirks, a second
-account, the agy registry server, and runs isolated from the user's global setup.
+What a typical lane never touches: which adapter build runs, per-agent environment,
+model-id quirks, a second account, the legacy agy `.par` server, and runs isolated from
+the user's global setup.
 
 ## How acpx finds an adapter
 
@@ -16,19 +17,41 @@ breaks when acpx itself runs under npx.
 
 A pin freezes which model ids work. **Changing `agents.<name>.argv` or a
 `<cwd>/.acpxrc.json` override changes the agent command, so existing `-s` sessions stop
-resolving (exit 4)** - close them before re-pinning. `acpx --cwd <dir> config show` prints
-the effective config.
+resolving (exit 4)** - close them before re-pinning. acpx moving its own built-in range
+does not orphan them. `acpx --cwd <dir> config show` prints the effective config.
+
+## Per-agent environment
+
+An `agents.<name>` entry (global config or `<cwd>/.acpxrc.json`) can carry `env` (values
+set on the agent), `envBlock` (inherited names removed) and `envAllow` (inherit only these
+plus process essentials):
+
+```json
+{"agents":{"codex-lane":{"argv":["npx","-y","--package=@agentclientprotocol/codex-acp@2.16.1","--","codex-acp","-c","model_reasoning_effort=\"high\""],
+  "env":{"LANE":"a"},"envBlock":["CLAUDE_CODE_ENTRYPOINT"]}}}
+```
+
+- They apply only to agents selected by name (`acpx codex-lane ...`); `--agent <command>`
+  ignores them.
+- Sessions key on the command, so two agents with the same `argv` and different env keys
+  are refused (`Agents "<a>" and "<b>" use the same command with different
+  environments`, exit 1) - give the entry a command no other agent uses, as above.
+- A warm owner keeps its environment: close the session after changing them.
 
 ## codex
 
-- **Built-in adapter**: `@agentclientprotocol/codex-acp` floats on `^1.1.5` (1.13.1); the
-  breaking 2.x is out of range and upstream deferred the bump (openclaw/acpx#1013). A stale
-  adapter rejects newer model ids: `[error] RUNTIME: Invalid params` at
+- **Built-in adapter**: `@agentclientprotocol/codex-acp` floats on `^2.14.1`, so a stale
+  npx cache can still serve 2.14.x/2.15.x. 2.16.0 is the floor worth pinning: it fails a
+  turn on a terminal provider error instead of ending it clean (openclaw/acpx#850). A
+  stale adapter also rejects newer model ids: `[error] RUNTIME: Invalid params` at
   `session/set_config_option` (exit 1), or a 400 `model is not supported` that still ends
   `[done] end_turn`, exit 0. Pin a current one:
-  `{"agents":{"codex":{"argv":["npx","-y","--package=@agentclientprotocol/codex-acp@2.13.0","--","codex-acp"]}}}`.
-  An exact pin still floats the codex binary inside it by patch (2.13.0 depends on
-  `@openai/codex ^0.172.0`; a caret on 0.x locks the minor).
+  `{"agents":{"codex":{"argv":["npx","-y","--package=@agentclientprotocol/codex-acp@2.16.1","--","codex-acp"]}}}`.
+  An exact pin still floats the codex binary inside it by patch (2.16.1 depends on
+  `@openai/codex ^0.178.0`; a caret on 0.x locks the minor).
+- **`fast-mode` values are `off`, `fast` and `ultrafast`** since 2.x; `on` fails `Invalid
+  params`, and a session saved with `on` fails every reconnect until `codex set fast-mode
+  fast -s <n>` (failures.md).
 - **The advertised model list differs per account** - the same symptoms hit a current
   adapter when the account lacks the model. Preflight under the lane's own login.
 - **Commands run in a zsh login shell** that re-reads `$ZDOTDIR/.zshenv` (default
@@ -79,14 +102,17 @@ the effective config.
   what ran - ask for "OK <your model id>" under `--format json` and read the model usage (a
   background haiku entry is normal).
 - **The bundled Claude Code is whatever the adapter pins.** The built-in adapter range is
-  `^0.95.0` (Claude Code 2.1.309); a caret on 0.x locks the minor, so upgrading acpx does
+  `^0.100.0` (Claude Code 2.1.316); a caret on 0.x locks the minor, so upgrading acpx does
   not reach newer builds. An older pin fails newer models with `Claude Code 2.1.2xx does
   not support this model` - pin a newer adapter:
-  `{"agents":{"claude":{"argv":["npx","-y","--package=@agentclientprotocol/claude-agent-acp@0.116.0","--","claude-agent-acp"]}}}`
-  (Claude Code 2.1.337). Any command containing `claude-agent-acp` keeps acpx's claude
+  `{"agents":{"claude":{"argv":["npx","-y","--package=@agentclientprotocol/claude-agent-acp@0.118.1","--","claude-agent-acp"]}}}`
+  (Claude Code 2.1.347). Any command containing `claude-agent-acp` keeps acpx's claude
   handling.
-- **Start mode.** With no `permissions.defaultMode` in the Claude settings the adapter
-  starts in `auto`; `disableAutoMode: "disable"` starts it in `default`.
+- **Start mode.** The adapter reads `permissions.defaultMode` from `<claude config
+  dir>/settings.json`, project and managed settings itself, so the user's value applies
+  even without `ACPX_CLAUDE_INCLUDE_USER_SETTINGS`. With none set, 0.101.0+ starts in
+  `auto` and the built-in 0.100 in `default`; `disableAutoMode: "disable"` starts it in
+  `default`.
 - **User settings.** acpx reads `ACPX_CLAUDE_INCLUDE_USER_SETTINGS` from its own
   environment and re-applies settings whenever the session's process spawns (create, load,
   resume); a live owner keeps what it started with, so after changing it close the session
@@ -95,7 +121,8 @@ the effective config.
 - **Second account**: export `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR`
   before `acpx`; the child inherits them. Set them on **every** call, not only the first -
   whichever call respawns an idle session decides its account. A tiny wrapper script that
-  exports them and execs acpx makes that hard to forget. On macOS a fresh HOME hides the
+  exports them and execs acpx makes that hard to forget; so does a named agent with its own
+  command and those two in `env` (Per-agent environment). On macOS a fresh HOME hides the
   login Keychain (`Could not resolve authentication method`) - keep HOME.
 - **Clean-room run** - put the run directory outside `$HOME` (no ancestor CLAUDE.md) and
   give it a project deny list; without the user-settings variable, the `--mcp-config`
@@ -106,52 +133,52 @@ the effective config.
   mkdir -p "$D/.claude"
   echo '{"permissions":{"deny":["WebSearch","WebFetch","Bash","Agent","Write","Edit"]}}' \
     > "$D/.claude/settings.json"
-  acpx --cwd "$D" --model claude-opus-5 --mcp-config "$D/mcp.json" --approve-all \
+  acpx --cwd "$D" --model claude-opus-5-5 --mcp-config "$D/mcp.json" --approve-all \
        claude exec -f "$D/brief.md"
   ```
 
 ## agy
 
-Two ACP servers drive Antigravity. SKILL.md uses the CLI's own (`--agent "agy acp"`).
-Switching servers re-keys sessions - start a new one.
+Two ACP servers drive Antigravity. SKILL.md uses the CLI's own (`--agent "agy acp"`), which
+is also what the ACP registry now distributes (`antigravity acp --process-per-session`);
+the standalone `.par` server below is legacy. Switching servers re-keys sessions - start a
+new one.
 
 ### `agy acp` details
 
-- **Home override**: `agy acp --help` shows flags `agy --help` hides - `--gemini-dir`
-  (default `.gemini`) and `--app-data-dir`. They work only before the subcommand:
-  `--agent "agy --gemini-dir /abs/home acp"`.
-- **Models follow the sign-in.** A Workspace Google sign-in gets the Starter Quota
-  (`gemini-4-hydrogen`, `gemini-3.8-flash`, a weekly limit). Vertex billing reaches the
-  rest, per token, by starting the server with `AGY_ADC_AUTH=true`,
+- **Named agent instead of `--agent`**: `{"agents":{"antigravity":{"argv":["agy","acp"]}}}`
+  in `~/.acpx/config.json` or a project `.acpxrc.json` makes `acpx antigravity sessions
+  ensure`, `-s` and `close` work without repeating the `--agent` string, and lets the
+  per-agent env keys apply. It shadows the built-in `.par` command.
+- **Home override**: `--gemini-dir` (default `.gemini`) and `--app-data-dir` go after the
+  subcommand: `--agent "agy acp --gemini-dir /abs/home"`. Before it (`agy --gemini-dir X
+  acp`) agy 1.6.1 exits 2 with `flags provided but not defined`.
+- **Other flags** (`agy acp --help`): `--process-per-session` (an isolated worker per
+  session), `--dangerously-skip-permissions`, `--sandbox` (terminal restrictions),
+  `--add-dir`, `--log-file`, `--login` (interactive sign-in, then exit).
+- **Models follow the sign-in** - a bad `--model` lists this sign-in's ids. A Workspace
+  Google sign-in gets the Starter Quota (a few models, a weekly limit). Vertex billing
+  reaches the rest, per token, by starting the server with `AGY_ADC_AUTH=true`,
   `GOOGLE_APPLICATION_CREDENTIALS=<adc.json>`, `GOOGLE_CLOUD_PROJECT`,
   `GOOGLE_CLOUD_QUOTA_PROJECT` and `GOOGLE_CLOUD_LOCATION=global`. An ADC login lapses
   after a few days and shows only as `invalid_rapt` in
-  `<gemini dir>/antigravity-cli/cli.log`. An entitlement problem on a personal sign-in is
-  server-side; switching to `gemini-api-key` is separate billing, not a fix.
+  `<gemini dir>/antigravity-cli/log/acp-server-*.log` (`cli.log` is the interactive CLI's
+  log). An entitlement problem on a personal sign-in is server-side; switching to
+  `gemini-api-key` is separate billing, not a fix.
 - Model ids carry no effort suffix, even where `agy models` (a different list) shows one
   row per effort.
 
-### The registry server: `agy_acp_server.par`
+### Legacy: the `.par` server (`agy_acp_server.par`)
 
-The built-in `acpx antigravity` runs `agy_acp_server.par` **from PATH**, and the copy
-Antigravity installs under `~/.local/lib/antigravity-acp/` is not on PATH - bare `acpx
-antigravity` exits 1 with `Failed to spawn agent command: agy_acp_server.par`. Prepend that
-directory to PATH, set `agents.antigravity.argv`, or use `--agent <path>`:
+The built-in `acpx antigravity` still runs `agy_acp_server.par` **from PATH**. The ACP
+registry stopped shipping it on 2026-12-11 (its last `.par` was 1.5.2), so an existing copy
+under `~/.local/lib/antigravity-acp/` gets no more updates - move to `agy acp`. Until then:
 
-```bash
-D=/abs/real/dir                              # must exist: roots resolve through realpath
-acpx --agent ~/.local/lib/antigravity-acp/agy_acp_server.par \
-     --cwd "$D" --model gemini-3.8-flash --approve-all --timeout 1800 \
-     exec "Carry out $D/brief.md. Write your report to $D/report.md."
-```
-
-- The `.par` comes from the Antigravity install or the official ACP registry archive; keep
-  it beside its `localharness_external` helper from the same release (a missing helper
-  only logs `Localharness not found.` and carries on), or point `ANTIGRAVITY_HARNESS_PATH`
-  at it. Neither acpx nor `agy update` refreshes the `.par`: compare its `--version`
-  `Build label:` with the
-  [ACP registry](https://github.com/agentclientprotocol/registry/blob/main/antigravity-acp/agent.json)
-  and swap both files together (the installed helper is read-only - `rm -f` it first).
+- Off PATH, bare `acpx antigravity` exits 1 with `Failed to spawn agent command:
+  agy_acp_server.par` (`AGENT_SPAWN_ENOENT`): prepend its directory to PATH, set
+  `agents.antigravity.argv`, or use `--agent <path>`. Keep it beside its
+  `localharness_external` helper from the same release (a missing helper only logs
+  `Localharness not found.` and carries on), or point `ANTIGRAVITY_HARNESS_PATH` at it.
 - **Auth needs `auth.type` in `<GEMINI_HOME>/antigravity-acp/settings.json`** (one-time):
 
   ```bash
@@ -167,18 +194,10 @@ acpx --agent ~/.local/lib/antigravity-acp/agy_acp_server.par \
   `AGY_ACP_FORCE_FILE_STORAGE=1`. `GEMINI_HOME` alone does not isolate the macOS
   credential.
 - **Linux / NixOS**: the built-in agent adds the required `--uid=` itself. NixOS also
-  needs a CA bundle, so point `--agent` (or `agents.antigravity.argv`) at a wrapper:
-
-  ```bash
-  #!/usr/bin/env bash
-  export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
-  exec ~/.local/lib/antigravity-acp/agy_acp_server.par --uid= "$@"
-  ```
-
-  Without `SSL_CERT_FILE` the `.par`'s embedded OpenSSL has no valid CA paths; its local
-  proxy reports `502 Bad Gateway: Failed to connect to backend API` and the turn still
-  ends `[done] end_turn` with **exit 0**. The real `CERTIFICATE_VERIFY_FAILED` appears
-  only under `--alsologtostderr`.
+  needs `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` in a wrapper script that execs
+  the `.par` with `--uid= "$@"`. Without it the local proxy reports `502 Bad Gateway:
+  Failed to connect to backend API` and the turn still ends `[done] end_turn` with **exit
+  0**; the real `CERTIFICATE_VERIFY_FAILED` appears only under `--alsologtostderr`.
 
 ### Clean-room run
 
@@ -209,6 +228,6 @@ sys.exit(child.wait())
 ```
 
 Point `GEMINI_HOME` at the job home (it needs its own `antigravity-acp/settings.json`).
-The key is read by the registry server; check the tool list before relying on it with
+The key is read by the legacy `.par` server; check the tool list before relying on it with
 `agy acp`. agy's tool outputs are not recorded anywhere readable,
 unlike codex rollouts.
