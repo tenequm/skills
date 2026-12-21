@@ -1,6 +1,9 @@
+minVersion = "2.0.0"
+
+# Reference docs carry placeholder credentials in code examples.
+prefilter = '''
+matchesAny(attributes.path ?? "", [`^(skills|archive)/[^/]+/references/.*\.md$`])
+'''
+
 [extend]
 useDefault = true
-
-[[allowlists]]
-description = "Reference docs carry placeholder credentials in code examples"
-paths = ['''^(skills|archive)/[^/]+/references/.*\.md$''']
