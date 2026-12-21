@@ -18,8 +18,8 @@ jobs:
           tool: just
       - name: Install betterleaks
         env:
-          VERSION: "1.9.0"
-          SHA256: f8b185a39ffcece2a1ca82bf3a4e7435cd81963ffd16b7a9128daf75f35f6de7
+          VERSION: "2.0.3"
+          SHA256: 08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac
         run: |
           curl -fsSLo bl.tgz "https://github.com/betterleaks/betterleaks/releases/download/v${VERSION}/betterleaks_${VERSION}_linux_x64.tar.gz"
           echo "${SHA256}  bl.tgz" | sha256sum -c -

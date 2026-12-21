@@ -195,10 +195,10 @@ hygiene:
     git -c core.whitespace=-space-before-tab diff --check "$(git hash-object -t tree /dev/null)"
     targets=$(git ls-files | cut -d/ -f1 | sort -u)
     failed=0
-    betterleaks dir -c .github/betterleaks.toml --no-banner --redact $targets || failed=1
-    betterleaks dir -c .github/betterleaks-privacy.toml --no-banner $targets || failed=1
+    betterleaks fs -c .github/betterleaks.toml --no-banner --validate=false --analyze=false --redact $targets || failed=1
+    betterleaks fs -c .github/betterleaks-privacy.toml --no-banner --validate=false --analyze=false $targets || failed=1
     private="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.betterleaks.private.toml"
-    if [[ -f $private ]]; then betterleaks dir -c "$private" --no-banner --redact $targets || failed=1; fi
+    if [[ -f $private ]]; then betterleaks fs -c "$private" --no-banner --validate=false --analyze=false --redact $targets || failed=1; fi
     exit $failed
 
 [private]

@@ -14,12 +14,12 @@ archive/<name>/       # Retired skills: not published, marked `metadata.internal
 Justfile              # All tooling: check, check-ci, preflight, release
 lefthook.yml          # Git hooks: `just check-ci` on commit, `just preflight` on push
 .github/workflows/ci.yml       # check-ci + preflight on every PR/push, release on main
-.github/betterleaks.toml       # Secret-scan allowlist (placeholder creds in references/)
+.github/betterleaks.toml       # Secret scan (betterleaks v2); prefilter skips placeholder creds in references/
 .github/betterleaks-privacy.toml  # Session ids, home and scratch paths: never shipped, references/ included
 .betterleaks.private.toml      # Gitignored, main checkout only: private project, host and account names
 ```
 
-Tools: `just`, `yq` (mikefarah v4), `jq`, `betterleaks`, `lefthook`, `clawhub` (npm), `gh`.
+Tools: `just`, `yq` (mikefarah v4), `jq`, `betterleaks` (v2), `lefthook`, `clawhub` (npm), `gh`.
 Run `just setup` once per clone: installs the lefthook hooks and links `skills/update-skill` into the gitignored `.claude/skills/` and `.agents/skills/`.
 
 ## Adding a Skill
