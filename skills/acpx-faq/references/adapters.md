@@ -108,10 +108,13 @@ Add the servers the job may use as `[mcp_servers.<name>]` tables. Rollouts land 
 - **The bundled Claude Code is whatever the adapter pins.** The built-in adapter range is
   `^0.100.0` (Claude Code 2.1.316); a caret on 0.x locks the minor, so upgrading acpx does
   not reach newer builds. An older pin fails newer models with `Claude Code 2.1.2xx does
-  not support this model` - pin a newer adapter:
-  `{"agents":{"claude":{"argv":["npx","-y","--package=@agentclientprotocol/claude-agent-acp@0.118.1","--","claude-agent-acp"]}}}`
-  (Claude Code 2.1.347). Any command containing `claude-agent-acp` keeps acpx's claude
-  handling.
+  not support this model`, or runs one as an unknown custom model (Claude Code 2.1.353 and
+  `claude-opus-5-6`: the picker row is named by its raw id, not "Opus 5.6"). Point the
+  adapter at the installed, self-updating `claude` instead, so new models need no re-pin
+  (`CLAUDE_CODE_EXECUTABLE` takes a path or a name on PATH; Claude Code 2.1.327+):
+  `{"agents":{"claude":{"argv":["npx","-y","--package=@agentclientprotocol/claude-agent-acp@0.119.0","--","claude-agent-acp"],"env":{"CLAUDE_CODE_EXECUTABLE":"claude"}}}}`.
+  Without the `env`, 0.119.0 runs its bundled Claude Code 2.1.353. Any command containing
+  `claude-agent-acp` keeps acpx's claude handling.
 - **Start mode.** The adapter reads `permissions.defaultMode` from `<claude config
   dir>/settings.json`, project and managed settings itself, so the user's value applies
   even without `ACPX_CLAUDE_INCLUDE_USER_SETTINGS`. With none set, 0.101.0+ starts in
@@ -137,7 +140,7 @@ Add the servers the job may use as `[mcp_servers.<name>]` tables. Rollouts land 
   mkdir -p "$D/.claude"
   echo '{"permissions":{"deny":["WebSearch","WebFetch","Bash","Agent","Write","Edit"]}}' \
     > "$D/.claude/settings.json"
-  acpx --cwd "$D" --model claude-opus-5-5 --mcp-config "$D/mcp.json" --approve-all \
+  acpx --cwd "$D" --model claude-opus-5-6 --mcp-config "$D/mcp.json" --approve-all \
        claude exec -f "$D/brief.md"
   ```
 

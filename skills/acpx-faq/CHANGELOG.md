@@ -4,6 +4,17 @@ All notable changes to this skill are documented in this file, following [Keep a
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-21
+
+### Changed
+
+- The claude recipes use `claude-opus-5-6`. The adapter pin example is claude-agent-acp
+  0.119.0 with `CLAUDE_CODE_EXECUTABLE=claude` in the agent's `env`, so the installed,
+  self-updating Claude Code runs and a new model needs no re-pin; the bundled 2.1.353 ran
+  `claude-opus-5-6` as an unknown custom model.
+
+Verified against: acpx@0.27.1, @agentclientprotocol/claude-agent-acp@0.119.0, Claude Code 2.1.354
+
 ## [0.15.1] - 2026-12-21
 
 ### Changed

@@ -2,10 +2,10 @@
 name: acpx-faq
 description: Run coding agents (codex, claude, agy) through the acpx ACP CLI - one-shot dispatch into named sessions you can watch live. Use before launching or prompting an acpx agent, or when an acpx command fails, a session is missing, or a prompt is lost.
 metadata:
-  version: "0.15.1"
+  version: "0.15.2"
   categories: "agents, operations"
   topics: "acpx, acp, agent-orchestration, troubleshooting, headless-agents"
-  upstream: "acpx@0.27.1, @agentclientprotocol/claude-agent-acp@0.118.1, @agentclientprotocol/codex-acp@2.16.1, agy@1.6.1"
+  upstream: "acpx@0.27.1, @agentclientprotocol/claude-agent-acp@0.119.0, @agentclientprotocol/codex-acp@2.16.1, agy@1.6.1"
   openclaw:
     homepage: https://github.com/tenequm/skills/tree/main/skills/acpx-faq
     emoji: "🔌"
@@ -209,7 +209,7 @@ reasoning_effort=low -f "$T/brief.md"`.
 ### claude
 
 ```bash
-D=/abs/checkout; T=/abs/task; N=work; A=(acpx --cwd "$D" --model claude-opus-5-5)
+D=/abs/checkout; T=/abs/task; N=work; A=(acpx --cwd "$D" --model claude-opus-5-6)
 ( "${A[@]}" claude sessions ensure --name "$N" &&
   "${A[@]}" claude set effort high -s "$N" &&
   "${A[@]}" --approve-all --suppress-reads --timeout 2400 claude -s "$N" -f "$T/brief.md" &&
