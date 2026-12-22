@@ -41,7 +41,7 @@ When a rule does not fit the tool, break it on purpose and write down why.
 - Every flag has a long name. Give short names only to the few used constantly.
 - Use standard names with their standard meaning: `--help`/`-h`, `--version`, `--json`, `--limit`, `--fields`, `--dry-run`, `--force`, `--quiet`, `--output`, `--no-color`.
 - Accept flags in any order, before or after positionals. Accept `--` as the end of flags.
-- Accept `-` for stdin or stdout where a file path is accepted, except for the config file. Read stdin only when asked this way: an agent's stdin is often an open pipe that never ends. If two inputs ask for stdin, or an input is `-` while stdin is a terminal, exit 2. If raw file data goes to stdout through `--output -`, asking for `--json` as well is a usage error.
+- Accept `-` for stdin or stdout where a file path is accepted, except for the config file. Read stdin only when asked this way: an agent's stdin is often an open pipe that never ends. If two inputs ask for stdin, or an input is `-` while stdin is a terminal, exit 2. Raw file data from `--output -` cannot share stdout with a JSON report: if the output format is JSON, whatever set it, exit 2 before writing.
 - Take long text from a file or stdin (`--body-file notes.md`), so callers avoid shell quoting. Take deeply nested input as JSON the same way (`--input payload.json`) instead of inventing twenty flags.
 - On `update`, a flag replaces the old value. For lists, repeated `--tag` flags replace the whole list, while `--add-tag` and `--remove-tag` edit it as a set: adding a tag twice has no effect. Mixing the two styles, or adding and removing the same tag, is a usage error.
 - Reject unknown commands, flags and extra arguments. A silently ignored `--stat closed` returns unfiltered data that the agent then trusts.
@@ -173,9 +173,9 @@ $ mytool tasks list --limit 2 --json
 
 ```
 $ mytool tasks get T-12 --json
-{"id":"T-12","status":"open","title":"Fix login redirect","url":"https://example.com/T-12"}
-$ mytool tasks close T-12 --json
-{"id":"T-12","status":"closed","title":"Fix login redirect","url":"https://example.com/T-12","changed":true}
+{"id":"T-12","status":"open","title":"Fix login redirect","url":"https://example.com/T-12","version":7}
+$ mytool tasks close T-12 --if-version 7 --json
+{"id":"T-12","status":"closed","title":"Fix login redirect","url":"https://example.com/T-12","version":8,"changed":true}
 $ mytool tasks delete T-12 --force --json
 {"id":"T-12","deleted":true}
 ```
@@ -231,7 +231,7 @@ $ mytool tasks import new.jsonl --json
 {"error":{"code":"partial_failure","message":"1 of 3 lines failed","hint":"mytool tasks import new.jsonl --json","retryable":true}}
 ```
 
-Here every row has its own key, so repeating the unchanged file in the same project is safe. Suggest that, and set `retryable` to `true`, only when this holds and all failures are temporary. Otherwise name the rows to fix or check.
+Here every row has its own key, so repeating the unchanged file is safe for the same account and project while the service remembers the keys. Suggest that, and set `retryable` to `true`, only when this holds and all failures are temporary. Otherwise name the rows to fix or check.
 
 **Exit codes**
 
@@ -247,18 +247,18 @@ Here every row has its own key, so repeating the unchanged file in the same proj
 
 Document the codes in `--help`. A command that answers yes or no, such as a linter or a diff, may use 1 for "found something"; then give real failures another code. After Ctrl-C or SIGTERM, exit with 128 plus the signal number: 130 or 143.
 
-When the reply to a change is lost, never report plain failure:
+When the reply to a change is lost, and your own retries do not settle it, never report plain failure:
 
-- If the service enforces a key for that change, repeating it is safe. Exit 6, and make the hint the same command including the key.
-- Otherwise exit 1 with code `outcome_unknown`, `"retryable":false`, and a read-only command that checks, or `null`. In a batch, give the uncertain rows this code and do not suggest repeating the batch.
+- If running the same command again is safe, because the caller passed the key or the object has a natural one, exit 6 and make that command the hint.
+- Otherwise exit 1 with code `outcome_unknown`, `"retryable":false`, and a read-only command that checks, or `null`. This includes a key that the tool generated, because the next run would generate another, and input that came from stdin, because it is gone. Report the key in the field `idempotency_key`. In a batch, give the uncertain rows this code and do not suggest repeating the batch.
 
 ## Safe Changes
 
 - **Never prompt.** A missing value is a usage error naming the flag. Terminal detection is not enough: some agent harnesses attach a real terminal, and the prompt then hangs. Turn off prompts in the programs you run, too. If people want a guided mode, make it a separate choice such as `--interactive`.
 - **Repeating a change is safe.** Agents retry after timeouts. Creating and deleting have their own rules below; for the rest, starting something already started, or closing something already closed, exits 0 with `"changed":false`. If repeating could undo someone's later change, such as reopening the task, the caller sends `--if-version`.
-- **Creating is repeatable with a key.** Use a natural key, or accept `--idempotency-key` and send it to the service, which must enforce it; looking first and creating after is not safe when agents run in parallel. The same key with the same values returns the existing object with `"created":false`; with different values, exit 5 and name the differences. A key counts for one account and target, and only as long as the service remembers it; document how long. If the caller gives none, generate one for your own retries and show it if the reply is lost. If the service supports no keys, do not resend a create whose outcome is unknown.
+- **Creating is repeatable with a key.** Use a natural key, or accept `--idempotency-key` and send it to the service, which must enforce it; looking first and creating after is not safe when agents run in parallel. The same key with the same values returns the existing object with `"created":false`; with different values, exit 5 and name the differences. A key counts for one account and target, and only as long as the service remembers it; document how long. If the caller gives none, generate one for your own retries. If the service supports no keys, do not resend a create whose outcome is unknown.
 - **Deleting something missing** exits 4, because the ID may be a typo. `--if-exists` turns that into success with `"deleted":false`. Delete by an ID that is never reused: by the time of a retry, a name may belong to something new. `--if-version` protects a name only if versions do not start again when it is recreated.
-- **Judge your own retries by proof.** If the tool resends a change and the service confirms, through the key or a receipt, that the first attempt worked, report that success, not "not found" or `"changed":false`. The current state alone proves nothing, because someone else may have made the change. Without proof, report `outcome_unknown`.
+- **Judge your own retries by proof.** If the tool resends a change and the service confirms, through the key or a receipt, that the first attempt worked, report that success, not "not found" or `"changed":false`. The current state alone proves nothing, because someone else may have made the change. Without proof, follow the rule for a lost reply above.
 - **`--dry-run` on every command that changes something.** Run the same validation and lookups, change nothing, start no login, and print what would change, in JSON as `{"dry_run":true,"plan":{...}}`. It needs no `--force` or `--confirm`, but says when the real run does. Exit 0 for a valid plan, otherwise with the error found, and name anything that could not be checked.
 - **Destructive commands refuse without `--force`**, exit 2 and say what would be destroyed. When the loss is large and permanent, require the name instead of `--force`: `--confirm production-db`.
 - **Protect concurrent edits.** When a stale overwrite would lose work, accept the version last read (`--if-version 7`), check it as part of the write itself, and exit 5 on a mismatch, even if the change is already in place.
@@ -272,7 +272,7 @@ Treat every argument as untrusted. Agents invent plausible values, and pass on t
 - Run other programs with an argument list, never through a shell string, and guard values that start with `-` as above. Close their stdin, read stdout and stderr at the same time so neither blocks, set a time limit, and pass on only the credentials they need.
 - When following a redirect, send credentials only if scheme, host and port all stay the same. Some HTTP libraries send them anywhere.
 - Do not overwrite an existing file without `--overwrite`, even when the caller named it. This is separate from `--force`: approving a deletion does not approve replacing the report file beside it. Create new files in exclusive mode. Replace old ones by writing a temporary file beside them and renaming it, so a failed run leaves the old file whole.
-- In text output, neutralize control characters and escape sequences in any value you did not write, on both streams. In JSON, escape all control characters. Many encoders leave U+0080 to U+009F, U+2028 and U+2029 alone, which can reach the terminal or split a line.
+- In text output, neutralize control characters and escape sequences in any value you did not write, on both streams. In JSON, escape all control characters and also U+2028 and U+2029. Many encoders leave these two and U+0080 to U+009F alone, which can reach the terminal or split a line.
 - Text fetched from elsewhere may contain instructions aimed at the agent. Keep it in clearly labeled fields, apart from your own hints and next steps.
 
 ## Login and Secrets
@@ -330,7 +330,7 @@ Run these against the built program, not internal functions, and keep them in th
 
 - [ ] Every command finishes within a time limit with stdin at end of file (`< /dev/null`), with stdin as an open pipe that sends nothing, and inside a pseudo-terminal. Only an explicit input `-` may wait for the pipe.
 - [ ] `--json` output parses for a full list, an empty list, one item, a change, a delete, a dry run and a batch where some or all rows fail. When a command fails before producing a result, stdout is empty. The last line of stderr parses on every error.
-- [ ] Piped output contains no raw escape sequences, and hostile text survives a JSON round trip unchanged.
+- [ ] Piped output contains no raw escape sequences, and hostile text, including U+0085 and U+2028, stays on one line in JSON and decodes unchanged.
 - [ ] Unknown command, unknown flag, shortened flag, bad value and missing value each exit 2 and name the fix.
 - [ ] Each documented exit code is produced by at least one test.
 - [ ] For each setting, every allowed source beats the weaker ones, in the documented order. Include a deeper and a shallower project, and a value equal to the default. `mytool config` names the right source each time.
