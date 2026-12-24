@@ -7,6 +7,32 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-24
+
+### Added
+- Content scripts: asset URLs, tabs already open at install or update (Chrome only), `event.isTrusted`, `isolateEvents`, and the `web_accessible_resources` entry `createIframeUi` needs.
+- What dev builds change (extra permissions, a worker that never stops), `action: {}` for a button without a popup, one-level auto-import, ESLint globals, failed storage migrations.
+- Chrome 155-158: Split View, `runtime.onEnabled`, `runtime.onExtensionLoaded`, `alarms.clearAll()`, popup URL, `_favicon` and header-value rules; `message_serialization` and `OffscreenCanvas` in the worker.
+- Chrome Web Store API v2 variables in the GitHub Actions workflow, and the line-break format of the private key secret.
+- Which hidden files the Firefox sources zip includes.
+
+### Changed
+- `metadata.upstream` tracks `chrome@159`.
+- The main-world injection example moved from `SKILL.md` to `references/chrome-mv3.md`.
+
+### Fixed
+- Chrome Web Store API v1 did not stop on 15 October 2026, as 2.0.0 said. It shuts down on 30 June 2027, and `wxt submit` still uses it unless `CHROME_API_VERSION=v2`.
+- Top-level browser code in an entrypoint can pass the build silently; the quoted error was wrong.
+- The single-page app example ignored the first URL.
+- `WxtVitest` does not apply Vite plugins from `wxt.config.ts`.
+- Base styles on `:root, :host` have no effect in a shadow-root UI, except custom properties, because of WXT's reset; use a wrapper element.
+- `ctx.addEventListener` does not check the context on each event; only the React template omits `vite`.
+- MV2 builds drop `optional_host_permissions`; runtime-registered scripts need the `scripting` permission.
+- Clipboard writes need no offscreen document from Chrome 157 with the `clipboardWrite` permission.
+- The minimum alarm period is 1 second from Chrome 153; removed import paths fail with a different message under Vite 8; `undefined` properties are dropped from messages.
+
+Verified against: wxt@0.21.5, @wxt-dev/module-react@1.2.2, chrome@159
+
 ## [2.1.1] - 2026-11-12
 
 ### Fixed
