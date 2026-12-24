@@ -7,34 +7,25 @@ dependencies; the `hono/tiny` preset is under 14kB. It is the backend/edge count
 this stack's React frontend - its RPC client (`hc`) shares server types directly with
 React, giving end-to-end type safety without code generation.
 
-Version target: **hono@4.13.16** (Hono 4 is current; **v5 is a release candidate** - `npm i hono@next`
-installs 5.0.0-rc.1, ESM-only, Node.js 22.12+; see "Preparing for v5" below). On Node, use
-`@hono/node-server@2` (latest 2.1.6), which requires Node.js >= 20 and accepts Hono v5 prereleases
-as a peer. Adapters/middleware are versioned independently (`@hono/node-server@2`,
+Version target: **hono@5.0.5** (v5.0.0 released 2026-12-08; ESM-only, Node.js 22.12+). Hono 4 gets
+security fixes only, until the end of April 2027: `npm i hono@latest-4` (4.13.28) - see "Migrating from
+v4 to v5" below. On Node, use `@hono/node-server@2` (latest 2.2.0, Node.js 22.12+; projects still on Node
+20 stay on 2.1.x). Adapters/middleware are versioned independently (`@hono/node-server@2`,
 `@hono/zod-validator`, `@hono/zod-openapi@1`, and the runtime adapters `@hono/cloudflare-workers`,
 `@hono/bun`, `@hono/deno`).
 
-> **Keep Hono patched - it ships security fixes frequently.** 4.13.16 (2026-11-01) fixed five at
-> once: `mount()`/`app.mount()` forwarding a path that skips middleware scoped inside the prefix
-> (GHSA-4m76-xfj5-7975); RegExpRouter - including the default `SmartRouter` - skipping wildcard
-> middleware for some patterns (GHSA-h7mg-cq63-vhpq, affects >= 4.1.4); `validator('form')`
-> skipping validation for `multipart/form-data` with extra parameters (GHSA-4h7h-rv7c-7m2v); the
-> `css` helper allowing HTML injection (GHSA-3gg2-335m-rxc6); and `csrf()` not checking
-> `text/ping` requests (GHSA-46wx-v44x-9hh2). `@hono/node-server` 2.1.6 (2026-11-02) fixed a raw
-> backslash in the path bypassing proxy ACLs (GHSA-jpvv-r467-5p4w, also fixed in 1.19.18) and two
-> `upgradeWebSocket` bugs (GHSA-7v5p-43qr-wch5, GHSA-qv5m-9pm6-hqp3). Earlier, since 2026-08: `serveStatic`
-> double-decoding the path, bypassing middleware on static routes (GHSA-5r4p-p66f-jhc7, fixed
-> 4.13.11; the same bug in `@hono/node-server` is GHSA-rmxm-3fg6-px4f, fixed **only** in 2.1.3 -
-> the 1.x line has no fix for it); `hono/jsx` boundary components rendering strings unescaped (XSS,
-> GHSA-hxh3-vqpv-xpqv, 4.13.7); unbounded `parseBody({ dot: true })` nesting (memory DoS,
-> GHSA-g6gw-c38x-mqfc, 4.13.5); query parsing past the URL fragment (GHSA-crvj-82cr-hjcx, 4.13.5);
-> `toSSG()` path escape (GHSA-gqvv-2mrq-wpjv, 4.13.5); `memo()` leaking SSR output across users
-> (GHSA-f23p-vx2j-j53r, 4.12.34); CORS ReDoS when `allowHeaders` is unset (GHSA-8j4g-w8fx-2239,
-> 4.12.34). Pin `hono >= 4.13.16` and `@hono/node-server >= 2.1.6`, and track the latest patch.
+> **Keep Hono patched - it ships security fixes often.** Pin `hono >= 5.0.5` (on v4: `>= 4.13.28`) and
+> `@hono/node-server >= 2.1.13` (on 1.x: `>= 1.19.20`). What the latest fixes cover: a HEAD request to a
+> streaming GET route left the handler running (GHSA-mw99-gmf7-9h45, high); `validator()` skipped
+> validation when `Content-Type` held two media types (GHSA-j3r2-rrfw-mq2r); on Node, a crafted `Host`
+> header could rewrite the path behind a proxy (GHSA-9p9w-j23h-x3px), and `serveStatic` without `root`
+> read from the filesystem root (GHSA-v2xw-v38h-4hcm). Full lists:
+> https://github.com/honojs/hono/security/advisories and
+> https://github.com/honojs/node-server/security/advisories
 
 > **For anything this file does not cover, fetch Hono's own LLM-optimized docs** - they are
 > the fastest authoritative source and are kept in sync with releases:
-> - Full docs (one file, ~360KB): https://hono.dev/llms-full.txt
+> - Full docs (one large file): https://hono.dev/llms-full.txt
 > - Core-only (smaller): https://hono.dev/llms-small.txt
 > - Index of all doc pages: https://hono.dev/llms.txt
 >
@@ -44,12 +35,12 @@ as a peer. Adapters/middleware are versioned independently (`@hono/node-server@2
 > **Agent tooling:** `@hono/cli` (`hono`) "loads your Hono app directly, so an agent can inspect
 > and test the app without starting a server": `hono routes` prints the route table, `hono request
 > /path` sends a request through `app.request()`, and `hono snapshot`/`hono diff` show what
-> uncommitted changes do to the app's behavior.
+> uncommitted changes do to the app's behavior. `npx @hono/cli agent-init` adds it to a project and
+> writes its usage into `AGENTS.md`.
 
 ```sh
 npm create hono@latest my-app          # scaffold (prompts for a template)
 npm create hono@latest my-app -- --template cloudflare-workers --pm pnpm --install
-npm create hono@latest my-app -- --template cloudflare-workers+vite   # full-stack Workers + Vite (recommended)
 npm i hono                              # add to an existing project
 ```
 
@@ -113,8 +104,12 @@ app.get('*', (c) => c.text('fallback'))        // fallback last
 ```
 
 **HEAD is automatic.** Hono converts HEAD to GET and strips the body before route matching,
-so `app.head(...)` / `app.on('HEAD', ...)` handlers are never called. Add HEAD-specific
+so `app.on('HEAD', ...)` handlers are never called (and `app.head` does not exist). Add HEAD-specific
 headers in middleware checking `c.req.method === 'HEAD'`.
+
+**Do not put an optional param right after a wildcard.** v5 dropped support for `/files/*/:name?`. With
+the default router it registers without complaint, then every request to the whole app throws
+`Fatal error` out of `app.fetch()`, past `onError`. Register `/files/*` and the named route separately.
 
 ### Grouping and sub-apps
 
@@ -135,8 +130,8 @@ const api = new Hono().basePath('/api')   // all routes under /api
 ```
 
 To mount another framework's fetch handler, use the Mount middleware -
-`app.all('/itty/*', mount(ittyRouter.handle))` from `hono/mount`; `app.mount()` is deprecated
-(removed in v5).
+`app.all('/itty/*', mount(ittyRouter.fetch))` from `hono/mount` (v5 removed
+`app.mount()`).
 
 Watch grouping order: `app.route('/two', two)` snapshots `two`'s routes *at call time*, so
 register child routes onto `two` before mounting `two` onto `app`, or you get 404s.
@@ -149,7 +144,7 @@ The `Context` is created per request and lives until the response is returned.
 
 ```ts
 c.text('Hello', 201, { 'X-Msg': 'hi' })   // text/plain
-c.json({ ok: true }, 200)                  // application/json
+c.json({ ok: true }, 200)                  // application/json; throws on undefined (tsc won't flag it)
 c.html('<h1>Hi</h1>')                      // text/html
 c.body('raw', 201, { 'Content-Type': 'text/plain' })
 c.redirect('/', 301)                       // default 302
@@ -198,12 +193,12 @@ app.get('/', async (c) => {
 c.req.param('id')          // single path param (literal-typed from the route; string | undefined on a bare Context)
 c.req.param()              // all path params
 c.req.query('q')           // single query value
-c.req.query()              // all query values
-c.req.queries('tags')      // repeated query -> string[]
+c.req.query()              // all query values, each string | undefined
+c.req.queries('tags')      // repeated query -> string[] | undefined
 c.req.header('User-Agent') // single header (pass the exact name)
 c.req.header()             // all headers, keys LOWERCASED
 
-await c.req.json()         // parse application/json body
+await c.req.json()         // parse application/json body; unknown by default - validate it
 await c.req.text()         // text/plain body
 await c.req.parseBody()    // multipart/form-data or x-www-form-urlencoded
 await c.req.formData()     // FormData
@@ -236,13 +231,14 @@ app.use('/message/*', async (c, next) => {
 })
 ```
 
-For reusable, type-safe middleware use `createMiddleware` from `hono/factory` - it preserves
+For reusable, type-safe middleware use `defineMiddleware` from `hono/handler` (new in v5; it replaces
+the deprecated `createMiddleware` from `hono/factory`, which is what v4 has) - it preserves
 `Context`/`next` types and lets you declare the `Variables` it sets:
 
 ```ts
-import { createMiddleware } from 'hono/factory'
+import { defineMiddleware } from 'hono/handler'
 
-const auth = createMiddleware<{ Variables: { user: { id: string } } }>(
+const auth = defineMiddleware<{ Variables: { user: { id: string } } }>(
   async (c, next) => {
     c.set('user', { id: '123' })
     await next()
@@ -250,8 +246,8 @@ const auth = createMiddleware<{ Variables: { user: { id: string } } }>(
 )
 ```
 
-**Type inference accumulates across chained `.use()`.** Each `.use()` returns a new instance
-with merged `Variables`, so later handlers see every preceding middleware's variables without
+**Type inference accumulates across chained `.use()`.** Each `.use()` returns the same app
+with a widened type, so handlers chained onto that result see every preceding middleware's variables without
 declaring a combined `Env` upfront:
 
 ```ts
@@ -281,13 +277,9 @@ Auth & security: `basic-auth`, `bearer-auth`, `jwt`, `jwk`, `cors`, `csrf`, `sec
 matches but the method doesn't), `mount`, `context-storage`, `timeout`, `language`. Plus the
 `powered-by` and `jsx-renderer` middleware.
 
-4.13 behavior changes to know when upgrading: the `cache` middleware's internal key format
-changed (entries live under `/.hono/cache?__hono_cache_key=...`, so `caches.delete(url)` by plain
-URL no longer hits them); CORS default `allowMethods` now includes `QUERY`; and `RegExpRouter`
-rejects unsupported path combinations at registration, so a bad pattern fails at boot. Since 4.13.16 a
-custom pattern that can match the empty string (`{[0-9]*}`) throws `UnsupportedPathError`, and
-`PreparedRegExpRouter` data must be regenerated; `serveStatic` serves only GET and HEAD (4.13.14,
-node-server 2.1.5).
+Defaults worth knowing: `cache` stores entries under its own key (`/.hono/cache?__hono_cache_key=...`),
+so `caches.delete(url)` by plain URL does not hit them; CORS `allowMethods` includes `QUERY`; and
+`serveStatic` serves only GET and HEAD.
 
 ```ts
 import { cors } from 'hono/cors'
@@ -306,9 +298,11 @@ app.use('/api/*', cors({
 import { jwt } from 'hono/jwt'
 import type { JwtVariables } from 'hono/jwt'
 const app = new Hono<{ Variables: JwtVariables }>()
-app.use('/auth/*', jwt({ secret: 'very-secret', alg: 'HS256', issuer: 'me' }))
+app.use('/auth/*', jwt({ secret: 'very-secret', alg: 'HS256', verification: { iss: 'me' } }))
 app.get('/auth/page', (c) => c.json(c.get('jwtPayload')))
 // Reads `Authorization: Bearer <token>` by default; set `cookie` or `headerName` to change.
+// Issuer/audience are checked only through `verification: { iss, aud }` - a top-level `issuer` is
+// ignored at runtime. OAuth access tokens with `typ: at+jwt` need `verification: { typ: 'at+jwt' }`.
 // `alg`: HS256/384/512, RS*, PS*, ES*, EdDSA. For c.env secrets, wrap like cors above.
 
 import { secureHeaders } from 'hono/secure-headers'
@@ -359,8 +353,26 @@ into form and field errors). `zValidator`'s default failure is typed: it surface
 parts: `validator('param', ...)`, `validator('query', ...)`, `validator('json', ...)`.
 
 Gotchas: validating `json`/`form` requires the matching `Content-Type` on the request or the
-body parses to `{}` (set it in tests too). For `header`, use **lowercase** keys
+body parses to `{}` (set it in tests too); more than one media type in it is a 400. For `header`, use **lowercase** keys
 (`value['idempotency-key']`).
+
+**`defineHandler` (v5, experimental)** validates input and hands the handler typed values in one place. It
+takes any Standard Schema per target (`param`, `query`, `header`, `cookie`, `form`, `json`, `body`) plus a
+`response` schema; bad input answers 400:
+
+```ts
+import { defineHandler } from 'hono/handler'
+
+const app = new Hono().post('/users/:id',
+  defineHandler({ param: z.object({ id: z.string() }), json: z.object({ name: z.string() }) })(
+    (c, { param, json }) => c.json({ id: param.id, name: json.name }, 201)
+  )
+)
+```
+
+A `defineHandler` handler may also return a plain value: an object becomes JSON, but a **string is sent as
+unescaped HTML** (unless a `response` schema is set), so returning user input is an XSS hole - use `c.text()`. Its API "might change"; inline
+handlers with `zValidator` stay the stable default.
 
 ## RPC - end-to-end type safety
 
@@ -475,10 +487,12 @@ app.doc('/doc', { openapi: '3.0.0', info: { version: '1.0.0', title: 'My API' } 
 
 `OpenAPIHono` is a drop-in `Hono` (supports `.route()`, RPC `typeof`, etc.). Unlike plain
 `zValidator`, since 1.6.3 a body whose `Content-Type` matches none of the route's declared media
-types is rejected with **415** (it used to validate as `{}`); a request with no body still reaches
-the handler with `{}` unless the body is marked `required: true` (then 400). Since 1.5.0 a mounted
+types is rejected with **415** (it used to validate as `{}`). A request with no body skips validation and
+reaches the handler with `{}`; `required: true` makes the schema run on that `{}`, so you get a 400 only if
+the schema has a required field. Since 1.5.0 a mounted
 sub-app without its own `defaultHook` inherits the parent's. For many routes, `defineOpenAPIRoute`
-+ `openapiRoutes` register them in one typed batch.
++ `openapiRoutes` register them in one typed batch; under `exactOptionalPropertyTypes` set `addRoute: true`
+in each definition, or it fails to typecheck. 1.7 needs `hono >= 4.13.18` and Zod 4.
 
 ## Error handling
 
@@ -497,8 +511,9 @@ app.onError((err, c) => {
 app.notFound((c) => c.text('Custom 404', 404))
 ```
 
-`notFound`/`onError` fire only on the top-level app; route-level `onError` takes priority over
-a parent's. `HTTPException.getResponse()` is not `Context`-aware - reapply context headers if
+`notFound` fires only on the top-level app, even for `c.notFound()` in a sub-app; a sub-app's `onError`
+does run, and wins over the parent's. Calling `onError` twice on one app replaces the first handler. In v5 a
+thrown non-Error also reaches it, wrapped (`err.cause` is the original value). `HTTPException.getResponse()` is not `Context`-aware - reapply context headers if
 needed.
 
 ## Helpers (import from `hono/<name>`)
@@ -525,8 +540,8 @@ import { sign, verify, decode } from 'hono/jwt'
 const token = await sign({ sub: 'user123', exp: Math.floor(Date.now() / 1000) + 300 }, secret)
 const payload = await verify(token, secret, 'HS256')  // throws JwtTokenExpired/-Invalid/... on failure
 const { header, payload: p } = decode(token)          // inspect WITHOUT verifying (debug only)
-// verify() auto-checks exp/nbf/iat/iss when those claims are present. alg default HS256;
-// supports HS*/RS*/PS*/ES*/EdDSA. Catch the typed errors (JwtTokenExpired, etc.) to branch.
+// verify() checks exp/nbf/iat when present; iss/aud only if you pass them: { alg, iss, aud }.
+// Supports HS*/RS*/PS*/ES*/EdDSA. Catch the typed errors (JwtTokenExpired, etc.) to branch.
 
 // hono/context-storage - reach the Context from outside a handler (DB layer, logger, util)
 import { contextStorage, getContext } from 'hono/context-storage'
@@ -536,8 +551,7 @@ const currentUser = () => getContext<Env>().var.user  // works anywhere downstre
 // `tryGetContext()` returns undefined instead of throwing when no context is active.
 ```
 
-Other helpers: `hono/factory` (`createFactory`, `createMiddleware`, `createHandlers`,
-`createApp`), `hono/jwt` (sign/verify/decode utilities), `hono/adapter` (`env(c)` for
+Other helpers: `hono/handler` (`defineHandler`, `defineMiddleware`), `hono/factory` (`createFactory`), `hono/jwt` (sign/verify/decode utilities), `hono/adapter` (`env(c)` for
 runtime-agnostic env access), `hono/dev` (`showRoutes(app)` prints the route table,
 `inspectRoutes`, `getRouterName`), `hono/html`, `hono/css`, `hono/ssg`, `hono/proxy`,
 `hono/conninfo`, `hono/accepts`, `hono/route`, `hono/testing` (`testClient`).
@@ -548,13 +562,15 @@ inference (the one sanctioned way - see Best practices):
 ```ts
 import { createFactory } from 'hono/factory'
 
-type Env = { Bindings: { MY_DB: D1Database }; Variables: { db: DrizzleD1Database } }
+type Db = { posts: () => Promise<{ id: number }[]> }
+type Env = { Bindings: { DB_URL: string }; Variables: { db: Db } }
 const factory = createFactory<Env>({
-  initApp: (app) => app.use(async (c, next) => { c.set('db', drizzle(c.env.MY_DB)); await next() }),
+  initApp: (app) => {
+    app.use(async (c, next) => { c.set('db', connect(c.env.DB_URL)); await next() })  // connect: your client
+  },
 })
-const app = factory.createApp()          // Env applied once
-const handlers = factory.createHandlers(logger(), (c) => c.json(c.var.db.select()))
-app.get('/posts', ...handlers)
+const listPosts = factory.defineHandler(async (c) => c.json(await c.var.db.posts(), 200))  // v4: createHandlers
+const app = factory.createApp().get('/posts', listPosts)   // Env applied once
 ```
 
 ## JSX (server-side rendering)
@@ -576,17 +592,18 @@ app.get('/', (c) => c.html(<Layout><h1>Hello</h1></Layout>))
 
 Same app, different entry point. Pick the matching `create-hono` template.
 
-**Cloudflare Workers** (`export default app`) - develop/deploy with Wrangler (`npm run dev`
-serves on :8787, `npm run deploy`). Bindings (KV/D1/R2/secrets) come in via `c.env`; type
-them with the `Bindings` generic and generate types with `wrangler types`. Serve static files
-with Workers Static Assets (`assets.directory` in `wrangler.jsonc`), not `serveStatic`.
-`hono/cloudflare-pages` is deprecated with no replacement - Cloudflare recommends Workers + Static
-Assets.
+**Cloudflare Workers** (`export default app`) - the `cloudflare-workers` starter uses Vite,
+`@cloudflare/vite-plugin`, and Cloudflare's beta `cf` CLI (Node 22.19+): `npm run dev` serves on
+:5173, bindings are declared in `cloudflare.config.ts`, and `npm run typecheck` generates their `Env` type.
+Wrangler projects still work: `wrangler dev` on :8787, bindings in `wrangler.jsonc`, types from
+`wrangler types --env-interface CloudflareBindings` (the flag avoids a clash with Hono's own `Env`). Either
+way bindings (KV/D1/R2/secrets) come in via `c.env`, typed with the `Bindings` generic. Serve static files
+with Workers Static Assets, not `serveStatic`.
 
-**Runtime adapters moved to their own packages (4.13.10).** `hono/cloudflare-workers`,
-`hono/bun`, `hono/deno`, etc. "still work in v4 but [are] deprecated and will be removed in v5";
-install `@hono/cloudflare-workers`, `@hono/bun`, or `@hono/deno` (also on JSR) and change the
-import - the API is identical.
+**Runtime adapters are separate packages.** v5 removed `hono/cloudflare-workers`, `hono/bun`, `hono/deno`
+and the rest; import from `@hono/cloudflare-workers`, `@hono/bun`, or `@hono/deno` (this one is also on JSR). They also
+work with Hono 4.13.9+, so move the imports before upgrading. `hono/cloudflare-pages` is gone with no
+replacement - Cloudflare recommends Workers + Static Assets. `hono/adapter` stays in core.
 
 **Node.js** - needs the adapter `@hono/node-server`:
 
@@ -595,12 +612,13 @@ import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 const app = new Hono()
 app.use('/static/*', serveStatic({ root: './' }))
-serve({ fetch: app.fetch, port: 3000 }, (info) => console.log(info.port))
-// 2.1+: Early Hints via `earlyHints` from '@hono/node-server/early-hints'; WebSockets are built
-// in (`@hono/node-ws` is deprecated)
-// graceful shutdown:
-const server = serve(app)
-process.on('SIGINT', () => { server.close(); process.exit(0) })
+const server = serve({ fetch: app.fetch, port: 3000 }, (info) => console.log(info.port))
+const shutdown = () => server.close((err) => process.exit(err ? 1 : 0))   // waits for in-flight requests
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)
+// Open WebSockets keep close() waiting: also run `for (const ws of wss.clients) ws.close(1001)`.
+// Early Hints: `earlyHints` from '@hono/node-server/early-hints'. WebSockets are built in -
+// drop `@hono/node-ws`, which does not support v5 (peer `hono ^4.6.0`).
 ```
 
 **Bun** - `export default { port: 3000, fetch: app.fetch }`. **Deno** -
@@ -612,7 +630,9 @@ Next.js** each have a template and a thin adapter; the handler logic is identica
 `@hono/bun`, or `@hono/deno` (on Workers use Static Assets instead). Since 4.13.11 / node-server
 2.1.3 paths that still contain `%` after decoding are rejected (opt out with
 `allowPercentInPath: true`). All take `{ root, path,
-rewriteRequestPath, onFound }`; mount it on a wildcard route (`app.use('/static/*', serveStatic({ root: './' }))`).
+rewriteRequestPath, onFound, onNotFound }`; always set `root`, and keep protected files outside it - route
+matching is case-sensitive but macOS and Windows file systems may not be, so `/ADMIN/x` can reach a file
+behind `/admin/*`; mount it on a wildcard route (`app.use('/static/*', serveStatic({ root: './' }))`).
 
 ## Realtime (WebSocket)
 
@@ -632,11 +652,12 @@ export type WsApp = typeof wsApp   // hc<WsApp>(...).ws.$ws() on the client
 
 // Bun: export `{ fetch: app.fetch, websocket }` (import websocket from '@hono/bun')
 // Node: install `ws`; pass a WebSocketServer to serve({ fetch, websocket: { server: wss } })
+// (under exactOptionalPropertyTypes: `wss as WebSocketServerLike`, a type from '@hono/node-server')
 ```
 
 Gotcha: `onOpen` is not supported on Cloudflare Workers, and header-modifying middleware
-(e.g. CORS) on a WS route throws "immutable headers" because `upgradeWebSocket` sets headers
-internally - keep such middleware off WS routes.
+(e.g. CORS) on a WS route may throw "can't modify immutable headers" because `upgradeWebSocket` sets
+headers internally - if you hit it, keep such middleware off WS routes.
 
 ## Testing
 
@@ -668,31 +689,36 @@ describe('api', () => {
 ```
 
 For a typed test client mirroring the RPC client, use `testClient(app)` from `hono/testing`.
-On Cloudflare Workers, Cloudflare recommends `@cloudflare/vitest-pool-workers`. (This skill's
+On Cloudflare Workers use `@cloudflare/vitest-plugin` (the renamed `@cloudflare/vitest-pool-workers`,
+which is deprecated and does not support Vitest 5). (This skill's
 [vitest.md](vitest.md) covers the runner itself.)
 
-## Preparing for v5
+## Migrating from v4 to v5
 
-`hono@next` is 5.0.0-rc.1; the official guide is https://hono.dev/docs/guides/migrating-to-v5. The
-changes that touch patterns in this file:
+Official guide: https://hono.dev/docs/guides/migrating-to-v5. Do these while still on 4.13: move
+`hono/<runtime>` imports to `@hono/<runtime>`, `app.mount()` to `mount()` from `hono/mount`,
+`c.req.routePath`/`matchedRoutes` to `hono/route`, and `app.fire()` to `fire()` from `@hono/service-worker`.
+Then:
 
-- `onError()` and `notFound()` register routable middleware: `app.onError((c) => ...)` (or
-  `(c, next)`) reads the error from `c.error` instead of taking `(err, c)`, and registrations
-  compose rather than replacing the previous handler.
-- `c.req.json()` returns `Promise<unknown>` (validate it); `c.req.query()` values may be `undefined`.
-- `c.json()` throws for a value that is not JSON-serializable - `c.json(undefined)` included.
-- Wildcard matching is the same in every router.
-- `hono/<runtime>` adapter imports are gone - use `@hono/cloudflare-workers`, `@hono/bun`,
-  `@hono/deno`, `@hono/node-server`. `hono/cloudflare-pages` and `app.mount()` are removed (use
-  the Mount middleware from `hono/mount`).
-- ESM-only, Node.js 22.12+.
+- ESM-only, Node.js 22.12+. `moduleResolution` must be `bundler`, `node16`, or `nodenext`.
+- `c.req.json()` returns `Promise<unknown>`; the values of `c.req.query()` may be `undefined`.
+- `c.json(undefined)` throws at runtime instead of sending an empty body.
+- **Signed cookies issued by v4 stop verifying** (the cookie name is now part of the signature), so
+  signed-cookie sessions are logged out on deploy. The secret can stay.
+- Optional params after a wildcard are unsupported (see Routing). `*` ending a segment may match nothing
+  (`/x*/y` matches `/x/y`); `*` inside a segment (`/x*y`) is literal.
+- `toSSG()` hook options became `plugins`, and bearer-auth `*Message` options became
+  `noAuthenticationHeader.message` and friends.
+- `onError((err, c) => ...)` and `notFound((c) => ...)` did **not** change. Release candidates had a
+  `(c, next)` form that was reverted before 5.0.0; ignore advice based on it.
+- Upgrade the RPC server and client together.
 
 ## Best practices
 
 1. **Write handlers inline after the path** - `app.get('/books/:id', (c) => ...)`. A separate
    `const handler = (c: Context) => ...` loses path-param inference - on a bare `Context`,
    `c.req.param('id')` is `string | undefined`. If you must extract (e.g. a shared route
-   table), use `factory.createHandlers()` or narrow the param explicitly.
+   table), use `factory.defineHandler()` or narrow the param explicitly.
 2. **Chain routes** (`.get(...).post(...)`) and export `typeof app` - that's what makes RPC
    types work. Split large apps with `.route()`, chaining the mounts.
 3. **Let the compiler accumulate types** via chained `.use()` instead of hand-writing a
@@ -732,7 +758,7 @@ changes that touch patterns in this file:
 
 **Repos & packages:**
 - Core: https://github.com/honojs/hono
-- Official middleware monorepo (47 packages incl. zod-validator, zod-openapi, swagger-ui,
+- Official middleware monorepo (zod-validator, zod-openapi, swagger-ui,
   clerk-auth, oauth-providers, otel, mcp, trpc-server): https://github.com/honojs/middleware
 - Examples (basic, blog, durable-objects, nextjs-stack, pages-stack, jsx-ssr):
   https://github.com/honojs/examples

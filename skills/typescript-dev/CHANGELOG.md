@@ -7,6 +7,42 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+### Changed
+- **Breaking:** Hono target moved to 5.0 (ESM-only, Node.js 22.12+). hono.md examples use `defineMiddleware` and `factory.defineHandler`; "Preparing for v5" became "Migrating from v4 to v5", with the v4 support window (security fixes until April 2027).
+- TypeScript target moved to 7.1 (GA): the new JS API lives on subpaths, so the 6.0 alias pair stays for old-API tools, with its native half at `^7.1.2`.
+- Version targets: Vite 8.4.6, plugin-react 6.4.0, @rolldown/plugin-babel 0.3.2, Tailwind 4.3.5, Biome 2.6.12, Vitest 5.1.2, shadcn CLI 4.24.1, @hono/node-server 2.2.0.
+- Cloudflare: `@cloudflare/vite-plugin` v2 with `cloudflare.config.ts` and the `cf` CLI replaces the `wrangler.jsonc` recipe; Workers tests use `@cloudflare/vitest-plugin`.
+- `check:ci` also runs `vite build`; `vite.config.ts` aliases use `import.meta.dirname`.
+- shadcn: `ui-sdk` base (beta), current base colors, Button and Card follow the current registry.
+
+### Added
+- Vite 8.4: one-process-per-command lock, `server.fs.strict: 'extended'`, subpath imports.
+- Hono `defineHandler` (experimental), Biome `noTailwindConflictingClasses` and `noTailwindLegacyImportant`, TypeScript content mappers, install commands for the end-to-end setup, jsdom API gaps.
+
+### Removed
+- `import defer` pattern: `vite build` lowers it to an eager import and the React Compiler's Babel pass rejects it.
+- The warning against `parallel` with `reactCompilerPreset()`: it works since plugin-react 6.3.
+
+### Fixed
+- The end-to-end example failed its own checks: `Button` is now exported, `tailwind.stylesheet` is set in biome.json, every token it uses is mapped, and `"type": "module"` is stated.
+- Root `tsconfig.json` carries `paths`, which the shadcn CLI needs; `tsconfig.node.json` needs `skipLibCheck`; a bare `tsc --noEmit` at the root checks nothing.
+- Node floor: 22.18 / 24.11 from Babel 8, and 22.22.2 / 24.15 / 26 for component tests from jsdom 30+.
+- Biome: import organizer groups syntax, `--changed` and `--staged` usage, nonexistent `biome lint --enforce-assist`, schema mismatch is not an error.
+- Tailwind: nonexistent `animate-fade-in`, a safelist example that cancelled itself, unmapped `muted` and `border` tokens.
+- Vite: the dev server restarts itself on config changes; only the object form of `manualChunks` fails.
+- Hono: `onError` keeps `(err, c)` in v5 (the release-candidate form was reverted); the Node example no longer calls `serve()` twice and waits for in-flight requests on shutdown; sub-app `onError` and OpenAPI `required` semantics; `verify()` checks `iss` only when passed; the `mount()` example hung with current itty-router; the removed `cloudflare-workers+vite` template.
+- pnpm: the default `minimumReleaseAge` is not strict.
+
+### Security
+- Vite: GHSA-p4f5-76q4-ffq7 (critical RCE when the dev server is exposed to the network), fixed in 8.3.7, 8.2.6, 8.1.7, 7.3.8, and 6.4.6.
+- Hono: the `jwt()` example used an `issuer` option that does not exist, so the issuer was never checked; it is `verification: { iss }`.
+- Minimums are now hono 5.0.5 (4.13.28 on v4) and @hono/node-server 2.1.13 (1.19.20 on 1.x): GHSA-mw99-gmf7-9h45, GHSA-j3r2-rrfw-mq2r, GHSA-9p9w-j23h-x3px, GHSA-v2xw-v38h-4hcm.
+- happy-dom >= 21.0.4: GHSA-834v-8h66-3h79.
+
+Verified against: vite@8.4.6, @vitejs/plugin-react@6.4.0, @rolldown/plugin-babel@0.3.2, typescript@7.1.2, tailwindcss@4.3.5, @biomejs/biome@2.6.12, vitest@5.1.2, hono@5.0.5, @hono/node-server@2.2.0, shadcn@4.24.1
+
 ## [0.5.0] - 2026-11-05
 
 ### Changed

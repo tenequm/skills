@@ -1,6 +1,6 @@
 # Biome
 
-Fast, unified linting, formatting, and import organization for JS/TS/JSX/CSS/GraphQL in a single binary. Biome **2.6** (latest `2.6.5`) does type-aware linting without the TypeScript compiler, GritQL and (developer-preview) JavaScript plugins for custom rules, and domain-based rule grouping. 2.6 also formats and lints **Markdown, SCSS, and YAML**. Zero config by default, ~97% Prettier compatibility.
+Fast, unified linting, formatting, and import organization for JS/TS/JSX/CSS/GraphQL in a single binary. Biome **2.6** (latest `2.6.12`) does type-aware linting without the TypeScript compiler, GritQL and (developer-preview) JavaScript plugins for custom rules, and domain-based rule grouping. 2.6 also formats and lints **Markdown, SCSS, and YAML**. Zero config by default, ~97% Prettier compatibility.
 
 ## Critical rules
 
@@ -18,7 +18,7 @@ For paths the scanner must skip entirely (even for assists), use the `!!` force-
 { "files": { "includes": ["**", "!!**/legacy-vendor/**"] } }
 ```
 
-**Before 2.6.3, `!**/dir` also matched ancestor directories.** If the project itself lived under a directory with that name - e.g. an agent worktree at `<repo>/.claude/worktrees/x/` with `"!**/.claude"` in its config - every file was excluded and Biome checked 0 files (`No files were processed`). 2.6.3 stopped applying exclusions to directories above the project root. Root-anchoring exclusions for the project's own top-level folders (`"!.claude"`, `"!dist"`) is still the clearer habit; keep `**/` for names that genuinely recur at depth. To see what a config actually resolves to, run `biome inspect config` (2.6), which follows `extends` and overrides.
+**Before 2.6.3, `!**/dir` also matched ancestor directories.** If the project itself lived under a directory with that name - e.g. an agent worktree at `<repo>/.claude/worktrees/x/` with `"!**/.claude"` in its config - every file was excluded and Biome checked 0 files (`No files were processed`). 2.6.3 stopped applying exclusions to directories above the project root. Root-anchoring exclusions for the project's own top-level folders (`"!.claude"`, `"!dist"`) is still the clearer habit; keep `**/` for names that genuinely recur at depth. To see what a config actually resolves to, run `biome inspect config` (2.6), which follows `extends`; add `--path <file>` to apply `overrides` for that file.
 
 ### One command: `biome check`
 
@@ -38,7 +38,7 @@ pnpm add --save-dev --save-exact @biomejs/biome@latest
 pnpm biome migrate --write
 ```
 
-The `$schema` is version-pinned; after bumping the binary, the CLI errors with `The configuration schema version does not match the CLI version` until you run `biome migrate --write`. Do it as part of the upgrade.
+Run `biome migrate --write` as part of every upgrade: it converts renamed and removed rules and options. With a versioned `https://biomejs.dev/schemas/x.y.z/schema.json` URL it also updates `$schema`; a mismatch there is only an info message. The `./node_modules/...` schema path used below always matches the installed binary. Be on **2.6.10+** before migrating: earlier versions could turn `"recommended": true` into `"preset": "none"`, and before 2.6.6 configuring rules in very large groups could toggle the wrong rule.
 
 ### `biome.json` at the project root
 
@@ -64,10 +64,13 @@ pnpm biome init
     "rules": { "preset": "recommended" },
     "domains": { "react": "recommended" }
   },
+  "tailwind": { "stylesheet": "./src/styles.css" },
   "javascript": { "formatter": { "quoteStyle": "double" } },
   "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } }
 }
 ```
+
+`tailwind.stylesheet` is required in a Tailwind v4 project: without it Biome rejects `@theme` and `@custom-variant` with `Tailwind-specific syntax is disabled` and `biome check` fails. Drop the line if you don't use Tailwind. `useIgnoreFile` reads `.gitignore`: without an entry for `dist`, Biome checks your build output too, and with neither a `.gitignore` nor a git repository it refuses to run (`couldn't find an ignore file`).
 
 Biome 2.5 **deprecated `linter.rules.recommended`** in favor of `linter.rules.preset` (`"recommended"`, `"all"`, or `"none"`); the boolean still works but emits an info-level deprecation diagnostic - run `biome migrate --write` to convert. Groups take their own `preset` too (`"style": { "preset": "none" }`), as does `assist.actions`. The `domains` values (`"recommended"`/`"all"`/`"none"`) are unaffected.
 
@@ -98,7 +101,7 @@ pnpm biome ci --reporter=concise .                       # short one-line-per-di
 
 `--reporter=concise` (Biome 2.5) prints one `file:line:col: rule: message` line per diagnostic - the recommended reporter when an AI coding agent reads the output, since it saves tokens versus the default rich format.
 
-`biome check` and `biome ci` exit 0 when only warnings remain, so a green run can still carry diagnostics (an unsafe fix such as removing an unused import is reported, not applied). Add the global `--error-on-warnings` flag where warnings should fail the pipeline: `pnpm biome ci --error-on-warnings .`.
+`biome check` and `biome ci` exit 0 when only warnings remain, so a green run can still carry diagnostics (an unsafe fix such as removing an unused import is reported, not applied). Unsorted imports do fail both (`--enforce-assist` defaults to `true`). Add the global `--error-on-warnings` flag where warnings should fail the pipeline: `pnpm biome ci --error-on-warnings .`.
 
 ## Configuration details
 
@@ -111,12 +114,16 @@ The organizer (a Biome Assist action, not a lint rule) merges duplicates, sorts 
   "assist": { "actions": { "source": { "organizeImports": {
     "level": "on",
     "options": { "groups": [
-      { "source": "builtin" }, { "source": "external" },
-      { "source": "internal", "match": "@company/*" }, { "source": "relative" }
+      [":BUN:", ":NODE:"], ":BLANK_LINE:",
+      [":PACKAGE:", "!@company/**"], ":BLANK_LINE:",
+      "@company/**", ":BLANK_LINE:",
+      [":ALIAS:", ":PATH:"]
     ] }
   } } } }
 }
 ```
+
+Groups are predefined matchers (`:NODE:`, `:PACKAGE:`, `:ALIAS:`, `:PATH:`, ...) or globs over the import source; a nested array is one group.
 
 ### Per-subsystem includes and overrides
 
@@ -190,7 +197,7 @@ The nursery rule `useReactCompiler` (2.5.8+, React domain) reports React Compile
 
 ### Tailwind v4 CSS
 
-Point Biome at your Tailwind entry with the top-level `tailwind.stylesheet` option (2.6). It turns on `css.parser.tailwindDirectives`, so `@theme`, `@utility`, and `@apply` parse instead of erroring, and makes the Tailwind rules read your own `@theme` - without it they "recognize only Tailwind CSS's default configuration". `tailwind.mergeFunctions`, `variantFunctions`, and `attributes` tune where class strings are detected.
+Point Biome at your Tailwind entry with the top-level `tailwind.stylesheet` option (2.6). It turns on `css.parser.tailwindDirectives`, so `@theme`, `@utility`, and `@apply` parse instead of erroring (a wrong path is a hard error since 2.6.10), and makes the Tailwind rules read your own `@theme` - without it they "recognize only Tailwind CSS's default configuration". `tailwind.mergeFunctions`, `variantFunctions`, and `attributes` tune where class strings are detected.
 
 ```json
 { "tailwind": { "stylesheet": "./src/styles.css" } }
@@ -205,11 +212,13 @@ The `tailwind` domain's nursery rules lint class strings in JSX - enable them in
   "noTailwindRestyledComponents": "warn",
   "useTailwindSortedClasses": "warn",
   "useTailwindShorthandClasses": "warn",
+  "noTailwindConflictingClasses": "warn",
+  "noTailwindLegacyImportant": "warn",
   "noTailwindArbitraryValue": "warn"
 } } } }
 ```
 
-`noTailwindRawColors` enforces this skill's semantic-token rule, flagging palette classes like `bg-pink-500` in favor of tokens like `bg-primary`; its `allowBlackAndWhite` option defaults to `true`, so `text-white`/`bg-black` pass unless you set it to `false`. Two 2.6 rules back up the rest of the styling rules: `useTailwindStaticClassStrings` flags dynamically built class strings (the "never assemble class names" rule), and `noTailwindRestyledComponents` reports call-site utilities that change a component's color, typography, spacing, shape, effects, or motion - add a variant instead. `useTailwindShorthandClasses` suggests `size-4` for `w-4 h-4`; `noTailwindArbitraryValue` now allows arbitrary modifiers (`bg-black/[0.5]`) and takes `allowedCategories`/`allowedClasses`. The sorting rule is now `useTailwindSortedClasses` (renamed from `useSortedClasses`, with Tailwind v4 ordering) - `biome migrate --write` renames it in your config.
+`noTailwindRawColors` enforces this skill's semantic-token rule, flagging palette classes like `bg-pink-500` in favor of tokens like `bg-primary`; its `allowBlackAndWhite` option defaults to `true`, so `text-white`/`bg-black` pass unless you set it to `false`. Two 2.6 rules back up the rest of the styling rules: `useTailwindStaticClassStrings` flags dynamically built class strings (the "never assemble class names" rule), and `noTailwindRestyledComponents` reports call-site utilities that change a component's color, typography, spacing, shape, effects, or motion - add a variant instead. `noTailwindConflictingClasses` (2.6.9) flags classes that set the same property (`flex grid`), and `noTailwindLegacyImportant` (2.6.10) rewrites v3's `!flex` to `flex!`. `useTailwindShorthandClasses` suggests `size-4` for `w-4 h-4`; `noTailwindArbitraryValue` now allows arbitrary modifiers (`bg-black/[0.5]`) and takes `allowedCategories`/`allowedClasses`. The sorting rule is now `useTailwindSortedClasses` (renamed from `useSortedClasses`, with Tailwind v4 ordering) - `biome migrate --write` renames it in your config.
 
 ## GritQL custom rules
 
@@ -256,15 +265,14 @@ After removing ESLint (which respected `.gitignore`), enable VCS integration so 
 
 ```bash
 biome check --write .            # primary command
-biome check --changed .          # only VCS-changed files
-biome check --staged .           # only staged (good for pre-commit)
+biome ci --changed --since=main --no-errors-on-unmatched .  # committed changes only; needs --since or vcs.defaultBranch
+biome check --staged --no-errors-on-unmatched .  # pre-commit; without the flag, no matching files = exit 1
 biome lint --only=types .        # run just type-aware rules (nursery ones report at info - won't fail CI)
-biome lint --enforce-assist .    # fail CI when assist actions remain unapplied
 biome check --watch .            # re-run on file changes (2.5; read-only, no --write/--fix)
 biome explain noFloatingPromises # explain a rule
 biome migrate --write            # after a version bump
 biome upgrade                    # 2.5: self-upgrade standalone (Homebrew/binary) installs
-biome inspect config             # 2.6: print the resolved config (extends, overrides)
+biome inspect config             # 2.6: print the resolved config (--path <file> applies overrides)
 biome migrate stylelint --write  # 2.6: import a Stylelint config
 ```
 

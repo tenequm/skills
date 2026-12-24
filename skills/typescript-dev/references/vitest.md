@@ -1,8 +1,8 @@
 # Vitest
 
-The Vite-native test runner. Vitest **5** (latest `5.1.0`; 5.0 released 2026-09-03) reuses your `vite.config.ts` - same plugins, resolve aliases, and transforms - so tests see the app exactly as the bundler builds it. It requires **Vite >= 6.4.0 and Node.js >= 22.12.0**, and `vite` is now a **required peer dependency** (install it explicitly - Yarn PnP and strict installs no longer get it transitively).
+The Vite-native test runner. Vitest **5** (latest `5.1.2`; 5.0 released 2026-09-03) reuses your `vite.config.ts` - same plugins, resolve aliases, and transforms - so tests see the app exactly as the bundler builds it. It requires **Vite >= 6.4.0 and Node.js >= 22.12.0**, and `vite` is now a **required peer dependency** (install it explicitly - Yarn PnP and strict installs no longer get it transitively).
 
-> **Security:** on v5 use **>= 5.0.5** - GHSA-p458-7748-mcp3: `@vitest/ui` and `@vitest/browser` 5.0.0-beta.6 to 5.0.4 misapply `server.fs.deny`, serving `.env`, private keys, `.git`, and the API token file when you run `--ui`, Browser Mode, or `api`. On v4 use **4.1.12**: it covers GHSA-p63j-vcc4-9vmv (critical - Browser Mode provider commands bypass the file-access gate, fixed in 4.1.10), GHSA-82fw-gwwq-j7x9 (`@vitest/mocker` redirect-mock path traversal, 4.1.11), and the follow-ups GHSA-qxg6-89mg-rqv8 (code injection via unauthenticated manual mock registration) and GHSA-xp26-3454-mjgp (Windows backslash bypass of the 4.1.11 fix). Keep every `@vitest/*` package on the same version.
+> **Security:** on v5 use **>= 5.0.5** - GHSA-p458-7748-mcp3: `@vitest/ui` and `@vitest/browser` 5.0.0-beta.6 to 5.0.4 misapply `server.fs.deny`, serving `.env`, private keys, `.git`, and the API token file when you run `--ui`, Browser Mode, or `api`. On v4 use **4.1.12**: it covers GHSA-p63j-vcc4-9vmv (critical - Browser Mode provider commands bypass the file-access gate, fixed in 4.1.10), GHSA-82fw-gwwq-j7x9 (`@vitest/mocker` redirect-mock path traversal, 4.1.11), and the follow-ups GHSA-qxg6-89mg-rqv8 (code injection via unauthenticated manual mock registration) and GHSA-xp26-3454-mjgp (Windows backslash bypass of the 4.1.11 fix).
 
 ## Configuration
 
@@ -36,7 +36,7 @@ export default defineConfig({
 import '@testing-library/jest-dom/vitest'   // registers DOM matchers with Vitest's expect
 ```
 
-If `globals: true`, add `"vitest/globals"` to tsconfig `compilerOptions.types`. **jsdom vs happy-dom:** jsdom is the safer default for React component tests; happy-dom is faster but covers a smaller API surface.
+If `globals: true`, add `"vitest/globals"` to tsconfig `compilerOptions.types`. **jsdom vs happy-dom:** jsdom is the safer default for React component tests; happy-dom is faster but covers a smaller API surface (use >= 21.0.4: GHSA-834v-8h66-3h79, host code execution). jsdom 30+ needs Node 22.22.2+, 24.15+, or 26+. jsdom still lacks `ResizeObserver`, `IntersectionObserver`, `scrollIntoView`, and `dialog.showModal()` - stub the ones your components call in the setup file: `vi.stubGlobal` for the two observers, an assignment on `Element.prototype` / `HTMLDialogElement.prototype` for the methods.
 
 Add `.vitest` to `.gitignore` - in v5 it is the single artifact root (HTML/JSON/JUnit/blob reports, attachments, failure screenshots).
 
@@ -48,7 +48,7 @@ pnpm add -D vitest vite @vitejs/plugin-react jsdom \
   @testing-library/user-event @vitest/coverage-v8
 ```
 
-`@testing-library/react` (16.x) supports React 19 and requires the separate `@testing-library/dom` peer. Keep every `@vitest/*` package on the exact same version as `vitest` - they are exact-version peers.
+`@testing-library/react` (16.x) supports React 19 and requires the separate `@testing-library/dom` peer. Keep every `@vitest/*` package on the exact same version as `vitest` - they are exact-version peers (except the community-maintained `@vitest/browser-webdriverio`). `@testing-library/jest-dom` 8 requires Vitest 5; stay on 7.x with Vitest 4.
 
 ## Component test
 
@@ -114,9 +114,9 @@ const mocks = vi.hoisted(() => ({ send: vi.fn() }))
 vi.mock('./mailer', () => ({ send: mocks.send }))
 ```
 
-- A hand-written full factory drifts: every export later added to the real module is missing from the mock, and hand-copied helpers stop matching the real ones. Prefer the `importOriginal` spread. A library whose classes depend on internal wiring can break when spread - mock at your own boundary (the module that wraps it) instead.
+- A hand-written full factory drifts: every export later added to the real module is missing from the mock, and hand-copied helpers stop matching the real ones. Prefer the `importOriginal` spread. It still loads the real module, so when that module is heavy, move the helper you need into its own file or stub it fully. Type stand-alone mocks with the real signature (`vi.fn<typeof fetchUser>()`) so a wrong fixture fails `tsc`. A library whose classes depend on internal wiring can break when spread - mock at your own boundary (the module that wraps it) instead.
 - Give hooks a **block body**. `beforeEach(() => fn.mockReset())` returns the mock, and a function returned from `beforeEach` is treated as a cleanup hook, so Vitest calls the mock after every test. Write `beforeEach(() => { fn.mockReset() })`.
-- Put a heavy one-time fixture (importing or booting the whole app) in `beforeAll`, not inside each `it()`: the first test otherwise pays the cold start inside the 5 s test timeout and flakes on a loaded machine. Raising the timeout hides the problem.
+- Put a heavy one-time fixture (importing or booting the whole app) in `beforeAll`, not inside each `it()`: the first test otherwise pays the cold start inside the 5 s test timeout and flakes on a loaded machine. Raising the timeout first hides that; once imports are lean, a larger `testTimeout`/`hookTimeout` is fair for machines that run several suites at once.
 - Module-level state (caches, semaphores, singletons) persists across the tests of one file. Reset it through an exported function, or use `vi.resetModules()` plus a dynamic `import()` for a fresh instance.
 
 ## Env, time, and environments
@@ -125,7 +125,7 @@ vi.mock('./mailer', () => ({ send: mocks.send }))
 - Vite's env loading applies to tests: `.env.local` is "loaded in all cases", so a developer's local `VITE_*` flags leak into Vitest. Pin the values tests depend on in `.env.test` or `test.env`.
 - Loggers that write straight to the file descriptor (pino) bypass `console`, so Vitest can't capture or silence them. Give the logger an explicit level and set it to silent through `test.env`.
 - Pin the clock for anything date-relative - `vi.useFakeTimers()` then `vi.setSystemTime(new Date('2026-01-15T12:00:00Z'))`. A seed like "30 minutes ago" lands in "yesterday" when the suite runs just after UTC midnight. Since 5.1, `setSystemTime` also accepts `Temporal` values and `fakeTimers.fakeNodeBuiltins` fakes `node:timers` too ("We plan to enable it by default in the next major version").
-- Run server-side modules in `environment: 'node'`, ideally as their own project. Under jsdom, crypto libraries trip on cross-realm values (jsdom's `TextEncoder` output is not `instanceof` the test realm's `Uint8Array`), and jsdom has no `Blob.text()`. A per-file `// @vitest-environment node` comment works, but then a jsdom-only `setupFiles` runs in node and can crash.
+- Run server-side modules in `environment: 'node'`, ideally as their own project. Under jsdom, crypto libraries trip on cross-realm values (jsdom's `TextEncoder` output is not `instanceof` the test realm's `Uint8Array`). A per-file `// @vitest-environment node` comment works, but then a jsdom-only `setupFiles` runs in node and can crash.
 - "All tests passed, run failed" with an unhandled error after a jsdom file tore down (e.g. `window is not defined` from react-dom's scheduler) means async UI work outlived the test: await it with `findBy*`/`waitFor`, and clear pending timers in `afterEach`.
 
 ## CLI
@@ -134,8 +134,8 @@ vi.mock('./mailer', () => ({ send: mocks.send }))
 vitest                  # watch mode (default)
 vitest run              # single run - use in CI
 vitest run --changed main  # only tests affected by changes vs a git ref (follows the import graph)
-vitest run --since-last-run  # 5.1: only tests whose files changed since their last run (no git needed)
-vitest run --last-failed     # 5.1: rerun only the failures
+vitest run --since-last-run  # 5.1, experimental: only tests whose files changed since their last run (first run: all)
+vitest run --last-failed --passWithNoTests  # 5.1: rerun only the failures (exits 1 without the flag when there are none)
 vitest --ui             # @vitest/ui dashboard (v5: token-authenticated)
 vitest run --coverage   # enable coverage
 vitest --typecheck      # type-level test mode
@@ -193,7 +193,7 @@ Vitest 5 is faster out of the box (shared Vite server, vm-pool reuse, `fsModuleC
 - Split a module whose top level loads a heavy SDK when a test only needs one of its functions - moving that function out beats any config knob.
 - Measure pool and cache tweaks before adopting them - on many suites they land within noise of the defaults. `test.deps.optimizer` pre-bundling can leave tests holding two copies of a library, silently breaking `instanceof` checks against its error classes.
 - The `threads` pool can't use `process.chdir()` (and changing `process.env.TZ` has no effect in a worker): pass directories in, or keep those files on `forks`, the default.
-- `fsModuleCache` lives in `node_modules/.vitest-cache` at the workspace root; CI only benefits if that directory (or a custom `fsModuleCachePath`) is restored between runs.
+- `fsModuleCache` lives in `node_modules/.vitest-cache` at the workspace root; CI only benefits if that directory (or a custom `fsModuleCachePath` / `VITEST_FS_MODULE_CACHE_PATH`, 5.1.1) is restored between runs.
 
 ## Suite hygiene
 
