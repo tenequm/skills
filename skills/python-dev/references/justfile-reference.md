@@ -222,12 +222,22 @@ test:
 set dotenv-load
 set quiet
 
-# Run type checking and linting
+# Fix locally, verify only in CI
+fix := if env("CI", "") == "" { "--fix-only" } else { "--no-fix --no-fix-only" }
+fmt := if env("CI", "") == "" { "" } else { "--check" }
+export UV_LOCKED := if env("CI", "") == "" { "false" } else { "true" }   # else `uv run` rewrites a stale uv.lock
+
+[private]
+default:
+    just --list --unsorted
+
+# The one gate: fixes lint and formatting locally, changes nothing under CI=true
 [group('quality')]
 check:
+    uv run ruff check {{ fix }}
+    uv run ruff format {{ fmt }}
+    uv run ruff check --no-fix-only
     uv run ty check
-    uv run ruff check
-    uv run ruff format --check
 
 # Run tests
 [group('testing')]
@@ -240,12 +250,6 @@ test *ARGS:
 test-cov:
     uv run pytest --cov=src --cov-report=term-missing
 
-# Auto-fix and format
-[group('quality')]
-fix:
-    uv run ruff check --fix --exit-zero
-    uv run ruff format
-
 # Install all dependencies and git hooks
 [group('dev')]
 install:
@@ -255,7 +259,7 @@ install:
 # Update all dependencies
 [group('dev')]
 update:
-    uv lock --upgrade
+    UV_LOCKED=false uv lock --upgrade
     uv sync --all-groups
 
 # Build the package
@@ -275,10 +279,33 @@ repl:
     uv run python
 ```
 
+### One gate, two scopes
+
+`just check` covers the whole repo: it fixes locally and only verifies under `CI=true`. Once that is
+too slow or too broad for every commit, split it. The staged-only half already exists as the
+pre-commit hook, so `check` can call it (with nothing staged it skips every job and passes):
+
+```just
+# Staged files only, fixing
+[group('quality')]
+check:
+    uv run lefthook run pre-commit
+
+# Whole repo, verify only (pre-push and CI)
+[group('quality')]
+check-ci:
+    uv run --locked ruff check --no-fix --no-fix-only
+    uv run --locked ruff format --check
+    uv run --locked ty check
+```
+
+Then change CI and any pre-push job from `just check` to `just check-ci`. On a clean checkout nothing is
+staged, so the split `check` would pass there without checking anything.
+
 ## Running
 
 ```bash
-just              # Default recipe (first one, or [default])
+just              # Default recipe (first one, or [default]); the template's lists all recipes
 just test         # Named recipe
 just test -x -v   # Pass args through
 just --list       # List all recipes (grouped)

@@ -45,7 +45,7 @@ uv init --lib my-lib
 uv init --bare my-project
 
 # With specific build backend (overriding the uv_build default)
-uv init --build-backend hatchling my-project
+uv init --build-backend hatch my-project
 
 # Pin the Python version (sets .python-version and requires-python)
 uv init --python 3.14 my-project
@@ -352,11 +352,8 @@ Format is `<script-name> = "<module>:<callable>"`. Two requirements:
 
    ```toml
    [build-system]
-   requires = ["hatchling"]
-   build-backend = "hatchling.build"
-
-   [tool.hatch.build.targets.wheel]
-   packages = ["src/my_project"]
+   requires = ["uv_build>=0.14.0,<0.15.0"]
+   build-backend = "uv_build"
    ```
 
 2. **A matching callable.** `my_project:main` resolves to the `main` attribute of `src/my_project/__init__.py`. `my_project.cli:admin` resolves to `admin` in `src/my_project/cli.py`.
@@ -368,6 +365,34 @@ Format is `<script-name> = "<module>:<callable>"`. Two requirements:
    ```
 
 After `uv sync`, run with `uv run my-project`. uv installs the project editable, so edits under `src/` take effect on the next invocation - no reinstall.
+
+## The `uv_build` Backend
+
+The default from `uv init`. It builds pure Python only and expects one package at
+`src/<name>/__init__.py`, where `<name>` is the project name lowercased with `-` and `.` turned
+into `_` (`Foo-Bar` -> `src/foo_bar/`). Anything else fails with
+`Expected a Python module at: src/...`, so tell it where the package is:
+
+```toml
+[tool.uv.build-backend]
+module-name = "legacy"    # package directory differs from the project name
+module-root = ""          # no src/ directory: legacy/__init__.py at the repo root
+```
+
+- **Only that one package is built.** A second directory under `src/` is left out without a
+  warning. `module-name = ["foo", "bar"]` includes both, though uv recommends a workspace instead.
+- **Namespace packages:** `module-name = "foo.bar"` for `src/foo/bar/__init__.py`, with no
+  `__init__.py` in `foo/`.
+- **The version bound moves with each uv minor release.** uv builds with its bundled copy only when
+  that copy satisfies the bound; otherwise it downloads a matching `uv_build`. Raise the bound when
+  you move to a new uv minor.
+- **License file:** it ships only when listed: `license-files = ["LICENSE"]` under `[project]`. The
+  build fails if the file does not exist.
+
+Pick another backend when you need one: uv's docs point to hatchling for build scripts or a more
+flexible layout, and extension modules need maturin or scikit-build-core. `uv_build` also rejects
+`dynamic = ["version"]`, so a version taken from git tags needs a plugin backend such as hatchling
+with hatch-vcs. Create such a project with `uv init --build-backend hatch`.
 
 ## Workspaces (Monorepos)
 
@@ -420,14 +445,16 @@ on: [push, pull_request]
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      RUFF_OUTPUT_FORMAT: github
+      TY_OUTPUT_FORMAT: github
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2   # full version: floating majors stop at v7
+      - uses: extractions/setup-just@v4
       - run: uv sync --locked --all-groups
-      - run: uv run ty check --output-format github
-      - run: uv run ruff check --output-format github
-      - run: uv run ruff format --check --output-format github
-      - run: uv run pytest
+      - run: just check
+      - run: just test
       - run: uv run lefthook validate
 ```
 

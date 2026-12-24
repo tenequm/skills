@@ -2,7 +2,7 @@
 name: python-dev
 description: Opinionated Python development setup with uv, ty, ruff, pytest, lefthook, and just. Use when creating a new Python project, writing or fixing pyproject.toml, or configuring linting, formatting, type checking, testing, git hooks, or CI.
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
   categories: "development"
   topics: "python, uv, ruff, pytest, lefthook"
   upstream: "uv@0.14.0, ty@1.5.0, ruff@0.17.8, pytest@9.2.0, pytest-asyncio@1.5.0, lefthook@2.3.3"
@@ -102,14 +102,11 @@ dev = [
     "lefthook>=2.3.3",       # below 2.2.2, concurrent commits in linked worktrees can lose edits
 ]
 
-# uv 0.12+ generates `uv_build` here instead. Keep that unless you need a hatchling
-# plugin - this block is a deliberate override, not what `uv init` gives you.
+# What uv 0.14 generates. The bound moves with each uv minor release: raise it by hand
+# when you move to a new one. Packages src/<name>, with - and . in the name as _.
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/my_project"]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
 
 [tool.uv]
 required-version = ">=0.14.0"   # setup-uv reads this in CI too
@@ -166,17 +163,32 @@ addopts = ["-ra"]
 markers = ["slow: slow tests, skip with -m 'not slow'"]
 ```
 
+`uv_build` needs no config for this layout, but it only builds pure Python. Use hatchling instead
+when you need build scripts or a more flexible layout, and maturin or scikit-build-core for
+extension modules. Other package names and layouts:
+[uv reference](references/uv-reference.md#the-uv_build-backend).
+
 Keep `asyncio_default_fixture_loop_scope` set. Unset, pytest-asyncio warns on every run, and with
 `filterwarnings = ["error"]` pytest 9.2 turns that warning into an `INTERNALERROR` at startup.
 
 ## Justfile Template
 
 ```just
-# Check types, lint, and formatting (non-mutating; mirrors CI)
+# Fix locally, verify only in CI
+fix := if env("CI", "") == "" { "--fix-only" } else { "--no-fix --no-fix-only" }
+fmt := if env("CI", "") == "" { "" } else { "--check" }
+export UV_LOCKED := if env("CI", "") == "" { "false" } else { "true" }   # else `uv run` rewrites a stale uv.lock
+
+[private]
+default:
+    @just --list --unsorted
+
+# The one gate: fixes lint and formatting locally, changes nothing under CI=true
 check:
+    uv run ruff check {{ fix }}
+    uv run ruff format {{ fmt }}
+    uv run ruff check --no-fix-only
     uv run ty check
-    uv run ruff check
-    uv run ruff format --check
 
 # Run tests ("$@" keeps quoting: just test -k "a or b")
 [positional-arguments]
@@ -187,11 +199,6 @@ test *ARGS:
 test-cov:
     uv run pytest --cov=src --cov-report=term-missing
 
-# Auto-fix and format (--exit-zero: otherwise one unfixable violation skips the formatter)
-fix:
-    uv run ruff check --fix --exit-zero
-    uv run ruff format
-
 # Install/sync all dependencies
 install:
     uv sync --all-groups
@@ -199,7 +206,7 @@ install:
 
 # Update all dependencies
 update:
-    uv lock --upgrade
+    UV_LOCKED=false uv lock --upgrade
     uv sync --all-groups
 
 # Clean build artifacts
@@ -207,6 +214,13 @@ clean:
     rm -rf dist/ build/ .pytest_cache/ .ruff_cache/ .coverage htmlcov/
     find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 ```
+
+**One gate verb.** Developers, agents and CI all run `just check`, so nobody has to guess and there
+is no separate `fix` recipe. `--fix-only` exits 0 on what it cannot fix, so the formatter always
+runs; the second `ruff check` then fails on what is left. GitHub Actions sets `CI=true` itself; run
+`CI=true just check` for the read-only version anywhere else. Large repos can split it into a
+staged-only `check` and a whole-repo, verify-only `check-ci`
+([justfile reference](references/justfile-reference.md#one-gate-two-scopes)).
 
 ## Lefthook Config
 
@@ -288,7 +302,10 @@ Notes worth knowing before editing this config:
   "No config files with names ..." line to tell you.
 - **Never put a mutating job in `pre-push`.** A fixer that exits 0 there lets the push
   through: the unfixed commit reaches the remote and the fix stays uncommitted in your worktree. `--fix` belongs in `pre-commit`, where `stage_fixed`
-  handles it; `pre-push` stays read-only, like the `pytest` job above.
+  handles it; `pre-push` stays read-only, like the `pytest` job above. `just check` fixes files
+  too, so in `pre-push` write it as `run: CI=true just check`.
+- **The pre-commit hook does not call `just check`** on purpose: that would rewrite files that are
+  not part of the commit. The ruff jobs above fix staged files only.
 - **A pre-push job is not a guarantee.** lefthook looks at the checked-out branch, not the refs
   being pushed ([lefthook#1612](https://github.com/evilmartians/lefthook/issues/1612)), so the
   job is skipped when that branch has nothing to push, or when the push only deletes files. CI must run the tests too.
@@ -345,10 +362,10 @@ my-project/
 ## Daily Workflow
 
 ```bash
-just check          # Type check + lint + format
+just check          # Fix lint + format, then type check
+CI=true just check  # Same gate, but changes no files
 just test           # Run tests
 just test -x        # Stop on first failure
-just fix            # Auto-fix lint issues
 uv add httpx        # Add a dependency
 uv add --dev hypothesis  # Add dev dependency
 uv sync             # main deps + dev (dev is in default-groups)
@@ -358,7 +375,7 @@ uv run my-project   # Run the [project.scripts] entry point
 
 ## CI (GitHub Actions)
 
-Mirror `just check` + `just test` in CI. Drop this in `.github/workflows/ci.yml`:
+CI runs the same two recipes, `just check` and `just test`. Drop this in `.github/workflows/ci.yml`:
 
 ```yaml
 name: CI
@@ -367,20 +384,22 @@ on: [push, pull_request]
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:   # inline PR annotations
+      RUFF_OUTPUT_FORMAT: github
+      TY_OUTPUT_FORMAT: github
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2   # pin the full version - see below
+      - uses: extractions/setup-just@v4
       - run: uv sync --locked --all-groups   # --locked: fail on a stale uv.lock
-      - run: uv run ty check --output-format github
-      - run: uv run ruff check --output-format github
-      - run: uv run ruff format --check --output-format github
-      - run: uv run pytest
+      - run: just check   # CI=true is set by GitHub, so this only verifies
+      - run: just test
       - run: uv run lefthook validate
 ```
 
 `astral-sh/setup-uv` installs uv and caches its package cache; `uv sync` then fetches the Python in `.python-version`. No separate `setup-python` step needed.
 
-Two things about that pin:
+Two things about the setup-uv pin:
 
 - **Pin the full version, not `@v10`.** From v8 setup-uv stopped publishing floating tags of
   both kinds - *"To increase security even more we will stop publishing minor tags. You won't be
@@ -403,12 +422,10 @@ uv add -r requirements.txt
 # 3. Replace mypy with ty (`uv remove` fails on a package you don't have - leave it out)
 uv remove --dev mypy
 uv add --dev ty
-uv run ty check --add-ignore     # baseline: ty does not honor mypy's `type: ignore[code]`
 
 # 4. Replace black/flake8/isort with ruff
 uv remove --dev black flake8 isort
 uv add --dev ruff
-uv run ruff check --add-ignore   # optional baseline for violations you will fix later
 
 # 5. Replace pre-commit with lefthook
 uv run pre-commit uninstall      # while it can still read its own config
@@ -417,13 +434,24 @@ rm .pre-commit-config.yaml
 uv add --dev lefthook pytest pytest-asyncio pytest-cov   # the template's pytest config needs these
 printf '.coverage\nhtmlcov/\n' >> .gitignore
 
-# 6. Copy the pyproject.toml template from [build-system] down, and set `packages` to your package
+# 6. Copy the pyproject.toml template from [build-system] down. If your package is not at
+#    src/<project name>/, add:
+#      [tool.uv.build-backend]
+#      module-name = "your_package"
+#      module-root = ""   # only without a src/ directory; then also change "src" in
+#                         # [tool.ty.src] and in the test-cov recipe
+#    Keep your current [build-system] if it uses build scripts, plugins or a dynamic version, and
+#    leave it out if there is no package at all, only scripts. In that case also drop
+#    [tool.ty.src], so ty checks every file, add pythonpath = ["."] to the pytest table, and
+#    name your modules instead of "src" in the test-cov recipe
 # 7. Create Justfile and lefthook.yml from templates above, then install the hooks
 #    (with no lefthook.yml yet, the install only writes an example config)
 just install
 
-# 8. Reformat once, then run the gate
-just fix
+# 8. Run the gate - the first run reformats the code. Fix what it still reports, or baseline it now
+#    (not before formatting, which moves lines) and run it again:
+#      uv run ruff check --add-ignore
+#      uv run ty check --add-ignore   # ty does not honor mypy's `type: ignore[code]`
 just check
 just test
 ```

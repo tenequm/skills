@@ -18,8 +18,8 @@ uv run ruff check --diff .       # Show what would change
 uv run ruff format .             # Format code
 uv run ruff format --check .     # Check without changing
 
-# Combined (--exit-zero: otherwise one unfixable violation skips the formatter)
-uv run ruff check --fix --exit-zero && uv run ruff format
+# Combined (--fix-only exits 0 on what it cannot fix, so the formatter always runs)
+uv run ruff check --fix-only && uv run ruff format && uv run ruff check
 
 # Info
 ruff rule E501                   # Explain a rule

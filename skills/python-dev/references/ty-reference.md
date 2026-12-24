@@ -285,8 +285,14 @@ include = ["src", "tests"]   # with only "src", type errors in tests pass
 For the Justfile:
 
 ```just
+# Fix locally, verify only in CI
+fix := if env("CI", "") == "" { "--fix-only" } else { "--no-fix --no-fix-only" }
+fmt := if env("CI", "") == "" { "" } else { "--check" }
+export UV_LOCKED := if env("CI", "") == "" { "false" } else { "true" }   # else `uv run` rewrites a stale uv.lock
+
 check:
+    uv run ruff check {{ fix }}
+    uv run ruff format {{ fmt }}
+    uv run ruff check --no-fix-only
     uv run ty check
-    uv run ruff check
-    uv run ruff format --check
 ```
