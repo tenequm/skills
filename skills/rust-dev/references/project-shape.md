@@ -32,11 +32,13 @@ anyhow = "1"
 name = "my-cli"
 version.workspace      = true
 edition.workspace      = true
+license.workspace      = true
 rust-version.workspace = true
 
 [dependencies]
 my-lib = { path = "../my-lib" }
 serde  = { workspace = true }
+anyhow = { workspace = true }
 tokio  = { workspace = true, features = ["fs"] }   # add features on top of the workspace entry
 ```
 
@@ -68,7 +70,7 @@ dbg_macro = "warn"
 workspace = true
 ```
 
-That second block is the trap. `workspace.lints` is **not** implicitly inherited, and a member that omits `[lints] workspace = true` is silently unlinted - it compiles clean while the rest of the workspace is under `-D warnings`. Cargo does have a `missing_lints_inheritance` lint for exactly this, but do not count on it: "Cargo's linting system is unstable and can only be used on nightly toolchains", so on stable nothing warns you at all. When you add a new member, this is the line you will forget, and the only thing that catches it is you.
+That second block is the trap. `workspace.lints` is **not** implicitly inherited, so a member that omits `[lints] workspace = true` compiles clean while the rest of the workspace is under `-D warnings`. Since Rust 1.100 Cargo points this out: `missing_lints_inheritance` is one of its own lints, now stable and configured in a `[lints.cargo]` table, and it warns by default (it is skipped when the package's `rust-version` is below 1.79). On older toolchains nothing warns you at all, so check for this line whenever you add a member.
 
 ## Feature flags
 
@@ -79,6 +81,7 @@ Features are named, additive sets of optional functionality. They are how a crat
 default = ["json"]
 json    = ["dep:serde_json"]
 tls     = ["dep:rustls"]
+async   = ["dep:tokio"]
 # Turn on a dependency's feature only if that dependency is already enabled
 metrics = ["dep:prometheus", "tokio?/rt-multi-thread"]
 
@@ -86,12 +89,13 @@ metrics = ["dep:prometheus", "tokio?/rt-multi-thread"]
 serde_json = { version = "1", optional = true }
 rustls     = { version = "0.23", optional = true }
 prometheus = { version = "0.14", optional = true }
+tokio      = { version = "1", optional = true }
 ```
 
 Three pieces of syntax, all worth knowing because older guides predate them:
 
 - **`dep:foo`** refers to the optional dependency without also creating an implicit feature named `foo`. Available since Rust 1.60. Without it, every optional dependency silently becomes part of your public feature surface.
-- **`foo?/bar`** enables dependency `foo`'s `bar` feature *only if* `foo` is otherwise enabled - the `?` is what stops it from pulling `foo` in.
+- **`foo?/bar`** enables dependency `foo`'s `bar` feature *only if* `foo` is otherwise enabled - the `?` is what stops it from pulling `foo` in. `foo` must still be declared as an optional dependency, or the manifest does not parse.
 - **Features must be additive.** Two crates in one build can both enable features of a shared dependency, and cargo unifies them; a feature that *removes* or *changes* behavior will break somebody. If you find yourself wanting `no-std` and `std` as mutually exclusive features, that is the shape fighting you.
 
 A binary can be gated too, with `required-features = ["admin"]` on its `[[bin]]`: "If any of the required features are not enabled, the target will be skipped." Skipped silently - `cargo build`, `cargo test`, and `cargo install` without that feature all leave it out with no warning, so a CI job that never enables the feature never compiles the binary either. If you gate one, add a CI step that builds it with the feature on.
@@ -115,7 +119,7 @@ fn main() {
 }
 ```
 
-The syntax changed: directives use a **double colon** (`cargo::rerun-if-changed`) as of Rust 1.77. The old single-colon form still works but is deprecated, and tutorials are full of it. The `rustc-check-cfg` line is the other thing tutorials omit: "Custom cfgs must either be expected using the `cargo::rustc-check-cfg` instruction or usage will need to allow the `unexpected_cfgs` lint" - and under `build.warnings = "deny"` that warning fails the build.
+The syntax changed: directives use a **double colon** (`cargo::rerun-if-changed`) as of Rust 1.77. The old single-colon form still works, is what you need for an MSRV below 1.77, and fills most tutorials. The `rustc-check-cfg` line is the other thing tutorials omit: "Custom cfgs must either be expected using the `cargo::rustc-check-cfg` instruction or usage will need to allow the `unexpected_cfgs` lint" - and under `build.warnings = "deny"` that warning fails the build.
 
 Two costs to weigh before adding one. A build script is a compile-time dependency for everyone who builds you, including in environments you cannot see - a script that shells out to `cmake` or `protoc` makes those tools a hard install requirement, which is exactly the class of thing that breaks `cargo install` for users while working fine in your repo. And build scripts are opaque to compiler caches: files a macro or script reads are invisible to the cache key unless you declare them (see the `extra_inputs` row in `dev-environment.md`).
 
@@ -138,7 +142,7 @@ uuid = { git = "https://github.com/uuid-rs/uuid.git", rev = "<commit with the fi
 # uuid = { path = "../uuid" }
 ```
 
-Every crate in the graph that depends on `uuid` now gets the patched copy, provided its version still satisfies their requirements (bump the version in the fork if it does not). Pin `rev` rather than a branch so the build stays reproducible, and remove the patch as soon as the release lands. Two limits: "Cargo only looks at the patch settings in the `Cargo.toml` manifest at the root of the workspace", so a library cannot impose a patch on its users; and crates.io will not accept a git dependency in a published crate, so this is a tool for applications and for the interval before a release.
+Every crate in the graph that depends on `uuid` now gets the patched copy, provided its version still satisfies their requirements (bump the version in the fork if it does not). Pin `rev` rather than a branch so the build stays reproducible, and remove the patch as soon as the release lands. Since Rust 1.101 Cargo fetches git dependencies with the `git` CLI when it is installed, which mostly helps SSH remotes; without `git` (a slim container) it warns and falls back to its built-in client. Two limits: "Cargo only looks at the patch settings in the `Cargo.toml` manifest at the root of the workspace", so a library cannot impose a patch on its users; and crates.io will not accept a git dependency in a published crate, so this is a tool for applications and for the interval before a release.
 
 ## `#[non_exhaustive]`
 

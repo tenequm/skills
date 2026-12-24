@@ -32,7 +32,7 @@ Other formats: `toml`, `serde_qs`, `rmp-serde` (MessagePack). Same derive, diffe
 
 Two names you will find in older guides that you should not reach for now:
 
-- **`serde_yaml` is unmaintained.** Its repository is archived and the last release is `0.9.34+deprecated` (March 2024), with no official successor named. `serde_yaml_ng` and `serde_yml` are community continuations; evaluate them rather than assuming.
+- **`serde_yaml` is unmaintained.** Its repository is archived and the last release is `0.9.34+deprecated` (March 2024), with no official successor named. `serde_yaml_ng` and `serde_norway` are forks of it, and `serde-saphyr` is an actively released alternative with its own API. Avoid `serde_yml`: it is archived, deprecated by its author, and has an unsoundness advisory ([RUSTSEC-2025-0068](https://rustsec.org/advisories/RUSTSEC-2025-0068.html)).
 - **`bincode` 3.0.0 is a tombstone.** Development stopped after a doxxing and harassment incident, and the entire contents of 3.0.0's `src/lib.rs` is `compile_error!("https://xkcd.com/2347/")` - so adding `bincode = "3"` does not fail at runtime, it fails to compile. `2.0.1` is the last usable release. For a new binary format, upstream points at `postcard` or `rkyv`.
 
 Common attributes:
@@ -181,7 +181,7 @@ On the receiving side, clap already stops parsing at `--`, so a positional decla
 
 And **Rust ignores SIGPIPE at startup**, which the standard library says plainly: "we set SIGPIPE to ignore when the program starts up in order to prevent this problem." The consequence is that `mytool | head -5` does not exit quietly when `head` closes the pipe - your writes start returning `EPIPE`, and the panic or error surfaces from wherever you happened to be printing (`println!` panics on it). Every Unix CLI a user pipes into `head`, `less`, or `grep -q` hits this.
 
-The robust fix keeps SIGPIPE ignored and treats a broken stdout as a clean exit at the places you write to it:
+The robust fix keeps SIGPIPE ignored and treats a broken stdout as a clean exit at the places you write normal output to it. If some of the work has already failed, keep the non-zero exit code instead - a closed pipe must not turn a failure into `0`:
 
 ```rust
 use std::io::{self, Write};
@@ -410,7 +410,7 @@ The `ServiceBuilder` stack is not decoration. `RateLimitLayer` alone does not co
 Async SQL with compile-time-checked queries. Postgres, MySQL, SQLite.
 
 ```toml
-sqlx = { version = "0.9", features = ["runtime-tokio", "postgres", "macros", "migrate"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "macros", "migrate"] }
 # add "sqlx-toml" if you use a sqlx.toml (see the 0.9 notes below)
 ```
 
@@ -434,6 +434,8 @@ async fn find_user(pool: &PgPool, id: i64) -> sqlx::Result<Option<User>> {
 }
 ```
 
+Keep a `tls-*` feature in that list. sqlx has none by default, so an app whose `DATABASE_URL` says `sslmode=require` compiles fine and then fails to connect with "TLS upgrade required by connect options but SQLx was built without TLS support enabled". With the default `sslmode=prefer` it is quieter and worse: sqlx connects in plaintext.
+
 The `query_as!` macro connects to your dev database at compile time to verify the SQL and types. To work offline (CI without a DB), run `cargo sqlx prepare` and commit the generated `.sqlx/` directory. (sqlx 0.6+ replaced the single `sqlx-data.json` file with this directory; older guides may still reference the old path.)
 
 For multi-crate workspaces, run `cargo sqlx prepare --workspace` to produce a single `.sqlx/` at the workspace root. In CI, `cargo sqlx prepare --check` exits non-zero when stored metadata is stale. To force offline mode without the CLI, set `SQLX_OFFLINE=true`.
@@ -442,40 +444,55 @@ Migrations: `sqlx migrate add init`, write SQL, `sqlx migrate run`.
 
 **0.9 notes** (0.9.0 released 2026-05-21): the repository moved to the `transact-rs` GitHub org, and MSRV is now 1.94. The runtime `query()`/`query_as()` functions now take `impl SqlSafeStr` - wrap a dynamically built query string in `AssertSqlSafe(...)`. The `query_as!` macro shown above is unaffected (it takes a string literal). Older 0.8 tutorials otherwise still apply.
 
-0.9 also added a per-crate `sqlx.toml`, which is where migration and macro settings now live instead of scattered environment variables. It is read only with the `sqlx-toml` feature on, and upstream is blunt about the default: "`sqlx-cli` has it enabled by default, but `sqlx` does **not**." Without the feature on the library, the file is silently ignored at compile time while the CLI honors it, so the two disagree. One packaging regression to know before you copy a CI recipe: upstream states "`cargo install --locked sqlx-cli` will no longer work", so install the CLI without `--locked`.
+0.9 also added a per-crate `sqlx.toml`, which is where migration and macro settings now live instead of scattered environment variables. It is read only with the `sqlx-toml` feature on, and upstream is blunt about the default: "`sqlx-cli` has it enabled by default, but `sqlx` does **not**." Without the feature on the library, the file is silently ignored at compile time while the CLI honors it, so the two disagree.
 
-## `chrono` (and `jiff`)
+## `jiff` (not `chrono`)
 
-Dates and times. As of Jan 2026 the chrono maintainer announced soft-deprecation and recommends `jiff` (BurntSushi) for new code. Reality in November 2026:
+Dates and times. Use `jiff` (BurntSushi) for new code: 1.0 shipped on 2026-11-15 with "an indefinite commitment to 1.x.y", so it is safe in a public API.
 
-- `chrono` 0.4 is still production-safe and integrates cleanly with `serde`, `sqlx`, `serde_json`, and the rest of the ecosystem. Note the deprecation notice lives in the maintainer's issue thread, not in chrono's README, so the crate page looks entirely healthy.
-- `jiff` is the recommended successor, but still pre-1.0 (0.2.39 as of November 2026, with the 1.0 tracking issue open), and its author says plainly: "I don't currently have a timeline for a Jiff 1.0 release." Migration across the ecosystem is partial rather than done - kube-rs and k8s-openapi have landed, while the arrow-rs and jj-vcs changes are still open PRs.
-- blessed.rs has moved the same way: "we weakly recommend jiff as we think it has the nicest API", while noting `chrono` and `time` are "more widely supported" by other crates. `time` is the third option if neither fits.
-- Two things that lower the risk of picking `jiff` now: `jiff-sqlx` tracks sqlx 0.9 (and gained optional `serde` support in 0.2.39), and `jiff-chrono-conversions` gives you `ToJiff`/`ToChrono` traits so a codebase can hold both during a migration. jiff also commits to critical bug fixes on 0.2 for a year after 1.0 ships.
-
-Pick `chrono` if you need ecosystem integration today. Pick `jiff` for new code that can tolerate pre-1.0 churn and where you want correct timezone-aware arithmetic out of the box.
+`chrono` is what most older tutorials use, and it is unmaintained. Its README now opens with "Chrono is deprecated and no longer maintained", recommends jiff or `time`, and [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) covers every version. `cargo deny check` fails on a direct `chrono` dependency by default; `cargo audit` only warns. Keep it where another crate's API exposes its types, and convert at that boundary (the `jiff-chrono-conversions` crate).
 
 ```toml
-chrono = { version = "0.4", features = ["serde"] }
-# or
-jiff   = { version = "0.2", features = ["serde"] }
+jiff = { version = "1", features = ["serde"] }
 ```
 
 ```rust
-// chrono
-use chrono::{DateTime, Utc};
-
-let now: DateTime<Utc> = Utc::now();
-let parsed: DateTime<Utc> = "2026-04-29T12:00:00Z".parse()?;
-let in_an_hour = now + chrono::Duration::hours(1);
-
-// jiff (equivalent)
 use jiff::{Timestamp, ToSpan};
 
 let now: Timestamp = Timestamp::now();
 let parsed: Timestamp = "2026-04-29T12:00:00Z".parse()?;
-let in_an_hour = now + 1.hour();
+let in_an_hour = parsed + 1.hour();
+
+// Days and longer depend on a time zone, so they need a ZonedDateTime.
+let tomorrow = &parsed.in_tz("America/New_York")? + 1.day();
 ```
+
+`parsed + 1.day()` on a plain `Timestamp` compiles and then **panics**: a timestamp has no calendar, so it accepts units of hours or smaller. Use `checked_add` when the span comes from input.
+
+**1.0 notes** (if you find a 0.2 tutorial): `Zoned` is now `ZonedDateTime` and `to_zoned` is `to_zoned_datetime`, subtracting two `Timestamp`s gives a `SignedDuration`, and `Timestamp` to `SystemTime` is fallible.
+
+**With sqlx**, jiff needs a companion crate, because sqlx has no built-in support yet. `jiff-sqlx` 1.x targets sqlx 0.9 and covers PostgreSQL and SQLite, not MySQL:
+
+```toml
+jiff-sqlx = { version = "1", features = ["postgres"] }
+```
+
+```rust
+#[derive(sqlx::FromRow)]
+struct Event {
+    id: i64,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    created_at: jiff::Timestamp,
+}
+
+// Binding a parameter goes through the same wrapper
+let events: Vec<Event> = sqlx::query_as("SELECT id, created_at FROM events WHERE created_at > $1")
+    .bind(jiff_sqlx::Timestamp::from(since))
+    .fetch_all(&pool)
+    .await?;
+```
+
+On MySQL, use `time`, which sqlx supports with its `time` feature.
 
 ## When `anyhow` + `thiserror` Is Not Enough
 
