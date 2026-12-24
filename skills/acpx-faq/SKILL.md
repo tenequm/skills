@@ -2,10 +2,10 @@
 name: acpx-faq
 description: Run coding agents (codex, claude, agy) through the acpx ACP CLI - one-shot dispatch into named sessions you can watch live. Use before launching or prompting an acpx agent, or when an acpx command fails, a session is missing, or a prompt is lost.
 metadata:
-  version: "0.15.2"
+  version: "0.16.0"
   categories: "agents, operations"
   topics: "acpx, acp, agent-orchestration, troubleshooting, headless-agents"
-  upstream: "acpx@0.27.1, @agentclientprotocol/claude-agent-acp@0.119.0, @agentclientprotocol/codex-acp@2.16.1, agy@1.6.1"
+  upstream: "acpx@0.27.4, @agentclientprotocol/claude-agent-acp@0.119.2, @agentclientprotocol/codex-acp@2.18.0, agy@1.6.4"
   openclaw:
     homepage: https://github.com/tenequm/skills/tree/main/skills/acpx-faq
     emoji: "🔌"
@@ -13,7 +13,7 @@ metadata:
 
 # acpx FAQ
 
-Drive coding agents headlessly through [acpx](https://github.com/openclaw/acpx) (>= 0.27.1):
+Drive coding agents headlessly through [acpx](https://github.com/openclaw/acpx) (>= 0.27.4):
 another agent, vendor or account, run from a script or from another agent, in a plain
 terminal, ssh or cron. In-session fan-out stays on the harness's own subagent tool. A
 stateless one-shot of one agent on the launcher's own login (cron, a hook) is simpler as
@@ -50,8 +50,7 @@ timeout 120 acpx --cwd "$D" --model <id> --format quiet <agent> exec \
 
 It catches auth and model errors before a fan-out. codex and agy reject an unadvertised
 `--model` before the turn and print `Available models:` (a deliberately bad id is the
-quickest model list); claude warns and forwards it. Do not stall on whether a login offers
-a model: run this.
+quickest model list); claude forwards it and fails at the first prompt.
 
 **2. Write the brief** to a file and pass it with `-f`: a long brief inline is hard to
 quote and leaves no record to review. The brief, and every file the agent reads, goes to
@@ -134,34 +133,38 @@ with costly context (finished review reports) resumes with `sessions ensure --na
    and keeps saying `running` for the idle TTL after the turn has ended.
 4. **Permission flags are not a sandbox.** The real filesystem control is which `--cwd`
    you hand it.
-   - **claude** starts in the Claude settings' `permissions.defaultMode` (the adapter reads
-     the user's `settings.json` itself, even without `ACPX_CLAUDE_INCLUDE_USER_SETTINGS`).
-     With none set it starts in `auto` on adapter 0.101.0+ (a pin, adapters.md) and in
-     `default` on the built-in 0.100. `acceptEdits` / `auto` apply edits with no
-     permission request, so only what the mode escalates (in `auto`, also what its
-     classifier cannot check) reaches acpx: `--deny-all` refuses those (exit 5).
+   - **claude** starts in the Claude settings' `permissions.defaultMode`; with none set, in
+     `auto` on adapter 0.101.0+ and in `default` on the built-in 0.100 (adapters.md).
+     `acceptEdits` / `auto` apply edits with no permission request, so only what the mode
+     escalates (in `auto`, also what its classifier cannot check) reaches acpx:
+     `--deny-all` refuses those (exit 5), and headless the default `--approve-reads` does
+     too, reads and searches aside.
      `--approve-all` grants them all - shell, network and MCP actions included, not only
-     files under `--cwd` - so pass it only for a task the user approved, in a checkout
-     scoped to it.
-   - **codex** modes are `read-only`, `workspace-write`, `agent` (default),
-     `agent-full-access` and `permission-profile:<id>`. Writes inside the sandbox (`--cwd`
-     plus temp dirs) raise no request, so `--deny-all` still writes. Outside it they fail
-     `Operation not permitted`: a linked worktree's gitdir (a sandboxed lane in a `git
-     worktree` cannot commit: `index.lock`), toolchain caches under HOME (point `GOCACHE` and the like at temp), the macOS login
-     Keychain (`gh auth token`), `/dev/stdout` from inside a tool, SwiftPM's nested
-     `sandbox-exec`. **Do not infer network access from the mode** - `read-only` and
-     `agent` lanes have reached the network; check with a one-line `curl` exec. A lane
-     that commits in a worktree or needs the network gets `agent-full-access`; one that
-     must not have network needs isolation outside codex. `--approve-all` does not change
-     the mode; `INITIAL_AGENT_MODE=<mode id>` at spawn, or `codex set-mode <mode id> -s
-     <n>` on a live session (kept across respawns), does (an unavailable id falls back to
-     the default).
+     files under `--cwd` - so only for a task the user approved, in a checkout scoped to
+     it. `--permission-policy
+     '{"autoApprove":["edit"],"defaultAction":"deny"}'` decides per tool kind and overrides
+     `--approve-all`.
+   - **codex** modes are `read-only`, `workspace-write`, `agent` (default unless
+     `config.toml` sets permissions), `agent-full-access` and `permission-profile:<id>`.
+     Writes inside the sandbox (`--cwd` plus temp dirs) raise no request, so `--deny-all`
+     still writes. Outside it they fail `Operation not permitted`: a linked worktree's
+     gitdir (`git commit` stops at `index.lock`), toolchain caches under HOME (point
+     `GOCACHE` and the like at temp), the macOS login Keychain (`gh auth token`),
+     `/dev/stdout` from inside a tool, SwiftPM's nested `sandbox-exec`. The network is
+     blocked too, unless `config.toml` has `[sandbox_workspace_write] network_access =
+     true` (codex-acp 2.16.1+, not in `read-only`). **In `agent`, codex's own reviewer can approve a
+     retry outside the sandbox** - a commit or a `curl` then succeeds even under
+     `--deny-all`, with no request to acpx. `workspace-write` sends that request to acpx
+     (exit 5 unless approved), so use it when acpx's flags must decide. A lane that must
+     commit in a worktree or use the network gets `agent-full-access`; one that must not
+     have network needs isolation outside codex. `--approve-all` does not change the mode;
+     `INITIAL_AGENT_MODE=<mode id>` at spawn (an unavailable id falls back to the default)
+     or `codex set-mode <mode id> -s <n>` on a live session (kept across respawns) does.
    - `--allowed-tools` / `--max-turns` reach only claude (and qoder).
-5. **`[done] end_turn` and exit 0 are not proof of success.** A content-filter kill, an
-   MCP load failure, an API error (a 401 during a token refresh, a 400 model rejection, a
-   provider error - openclaw/acpx#850; codex-acp 2.16.0+ fails that turn instead), a
-   truncated turn and an externally cancelled turn all end that way. Require a result file
-   and check it.
+5. **`[done] end_turn` and exit 0 are not proof of success.** An MCP load failure, an
+   unanswered agy question, agy without a model list, a command codex itself refused, a
+   truncated turn and an externally cancelled turn (`[done] cancelled`) all exit 0. Require
+   a result file and check it.
 6. **A session holds a resident process stack while busy or warm** - queue owner -> `npm
    exec` -> `node <adapter>` -> agent, plus its MCP servers, roughly 550-650 MB before
    MCP. After the idle TTL (default 300 s) the owner exits and the session stays
@@ -197,12 +200,13 @@ reasoning_effort=low -f "$T/brief.md"`.
 - **Commits in a linked worktree, or network**: `export INITIAL_AGENT_MODE=agent-full-access`
   before the chain (Rules 4) - no sandbox at all, so only for an approved task in a
   checkout scoped to it.
-- **OpenAI's content filter can stop a turn that still ends clean** (`[done] end_turn`,
-  exit 0); security vocabulary in a filename, comment or prompt has triggered it on
-  ordinary work. Read the transcript tail before believing completion, and report a
-  filter stop to the user with what was finished rather than working around it.
-- A model id the adapter or account lacks fails `Invalid params`, or a 400 that still ends
-  clean - preflight. The built-in `^2.14.1` can resolve below 2.16.0; pin it (adapters.md).
+- **A provider failure exits 1 with only `[error] RUNTIME: Codex turn failed.`** - an
+  overload, a model the account lacks, OpenAI's content filter; the reason is the text just
+  above it. Report a filter stop to the user, with what was finished; do not work around
+  it. An adapter below 2.16.0 (an old pin) still ends such a turn clean.
+- **`agent-full-access` refuses `rm -f` and `rm -rf`** (`rm -f style commands are not
+  permitted`): leave cleanup to the driver.
+- Effort is never part of the model id: `gpt-6.3-astra[high]` is rejected.
 - `exec` saves no session; `tail -f` the newest
   `~/.codex/sessions/<date>/rollout-*.jsonl` to watch it.
 
@@ -220,7 +224,7 @@ One-shot: `claude exec --config-option effort=high -f "$T/brief.md"`.
 
 - **Pass the exact model id with `--model` at session creation** (`claude-fable-5-2` for
   Fable). `set model` fuzzy-matches and can silently land on another entry; a model switch
-  resets effort.
+  can reset effort, so set effort after it.
 - **Effort is `effort`**; `reasoning_effort` is codex's name and fails `Unknown config
   option` here.
 - **User settings are excluded on purpose**, so user skills and user-scope MCP servers are
@@ -248,23 +252,25 @@ acpx --cwd "$D" --agent "agy acp" --approve-all --timeout 1800 \
      > "$T/lane.log" 2>&1; echo "exit=$?" >> "$T/lane.log"
 ```
 
-`agy acp` is the agy CLI's own ACP server (agy 1.5.0+), using the CLI's sign-in; the ACP
-registry now ships the same CLI. The built-in `antigravity` agent still runs the legacy
-`.par` server unless `agents.antigravity.argv` is `["agy","acp"]` (adapters.md), which
-also gives `acpx antigravity -s <n>`. The built-in `gemini` agent is the public Gemini
-CLI, a different product.
+`agy acp` is the agy CLI's own ACP server (agy 1.5.0+), using the CLI's sign-in. The
+built-in `antigravity` agent still runs the legacy `.par` server unless
+`agents.antigravity.argv` is `["agy","acp"]` (adapters.md), which also gives `acpx
+antigravity -s <n>`. The built-in `gemini` agent is the public Gemini CLI, a different
+product.
 
 - **Writes need `--approve-all`** (with the scope rule in Rules 4). Without it every write
   is refused: exit 5 (or a stall to exit 3), with `[done] end_turn` still printed and no
-  report. A lane writes without it
-  only when agy's own `toolPermission` is `always-proceed` - do not rely on that.
+  report. A lane writes without it only when agy's own `toolPermission` is
+  `always-proceed` - do not rely on that.
 - **Never pass a positional agent with `--agent`** (exit 2). With a named session, pass
-  the identical `--agent` string on ensure, prompt and close.
+  the identical `--agent` string on ensure, prompt and close, and spell out `prompt`:
+  `--agent "agy acp" prompt -s <n>` (a bare `-s` exits 2).
 - **Effort is `thought_level`** (`low|medium|high|xhigh`, per model; `thinking_level` is
   still accepted). Use only model ids the session advertises - a bad `--model` lists them,
   for this sign-in.
-- **A fixed-choice question fails the prompt with exit 5** even under `--approve-all`
-  (`Antigravity requested a user answer...`). Write briefs that never need a user choice.
+- **A fixed-choice question ends the turn** even under `--approve-all`: `[done] end_turn`,
+  exit 0, the question as the reply and the work not done. Write briefs that never need a
+  user choice.
 - **agy reads sibling files unprompted** - agents sharing a directory reproduce each
   other's output. One directory per agent.
 - **MCP failures hide inside a clean turn**: exit 0, `[done] end_turn`, and the reply is
@@ -282,6 +288,8 @@ CLI, a different product.
 - A target repo's `.acpxrc.json` can replace the adapter, the MCP set, the default agent
   or permission defaults, or disable `exec` - `acpx --cwd <dir> config show` before
   pointing acpx at a repo you do not control.
+- `-s <n>` before `sessions` selects that session (`codex -s work sessions close`); acpx
+  below 0.27.4 ignored it and closed the default one - the positional name works on both.
 - `sessions close` marks the record closed, sends ACP `session/close` and takes down the
   owner and adapter processes. It is also required before `codex resume` and `sessions
   export`.
@@ -330,9 +338,9 @@ its context. Check an exit code with `set -o pipefail`, bash `${PIPESTATUS[0]}` 
 `$pipestatus[1]` - `acpx ... | tail` reports tail's.
 
 `acpx compare` runs its agents serially in one shared `--cwd` (each sees the others'
-writes); a per-agent error does not stop the batch. Without `--timeout` each agent gets
-300 s. It exits 1 if any row errored, else 5 if any was `permission_denied`, else 3 if any
-was cancelled.
+writes); an error does not stop the batch, and each agent gets 300 s without `--timeout`.
+It exits 1 if any row errored, else 5 if any was `permission_denied`, else 3 if any was
+cancelled.
 
 ## Talking to a live session
 
@@ -344,7 +352,7 @@ was cancelled.
   running agy turn, and `QUEUE_REQUEST_INVALID` against an owner an older acpx started
   (close the session, retry).
 - **Redirect:** `cancel -s <name>`, then a new prompt - the only way to replace a turn,
-  and the only way into a running agy turn. In a chained one-shot the cancelled prompt
+  and acpx's only way into a running agy turn. In a chained one-shot the cancelled prompt
   exits 0, so `&& close` runs and the session is gone: redirect into a fresh session fed
   the brief plus what is on disk.
 - **Blockers:** the preamble's `BLOCKED:` result file, answered by a fresh session fed the
@@ -381,17 +389,15 @@ was cancelled.
   takes `acpx codex steer`, and anything else waits for the turn boundary. Its sandbox
   blocks Unix sockets from the shell, so it cannot `SendMessage` out; an MCP server it
   loads runs outside the sandbox.
-- **An agy child** has no inbox and no queue: `-s <name> --no-wait` is the only way in.
+- **An agy child** has no inbox of its own: `-s <name> --no-wait` is the way in.
 - **With [amesh](https://github.com/tenequm/amesh)** (a per-machine daemon plus the `amesh
   mcp` server, loaded by the child like any user-scope MCP server) one `send_message` tool
-  reaches claude and codex children alike. A message to an idle codex child is queued and
-  runs as its next turn. A codex child's address follows its thread title, which codex
-  rewrites after the first turn - call `list_peers` right before each send. The daemon
-  starts `codex app-server` itself, so under launchd or systemd it needs `codex`, `lsof`
-  and `sqlite3` on its own `PATH`; without them every send to an idle codex thread is
-  refused with `The message could not be written to <address>` (amesh after
-  [#13](https://github.com/tenequm/amesh/pull/13) also takes `AMESH_CODEX_BIN`). A server run as `amesh mcp
-  --parent <parent session id>` gives a child one tool, `send_to_parent`.
+  reaches claude and codex children alike (agy 1.5.22+ with amesh's hooks). A message to an
+  idle codex child is queued and runs as its next turn. A codex child's address follows its
+  thread title, which codex rewrites after the first turn - call `list_peers` right before
+  each send. Under launchd or systemd the daemon needs `codex`, `lsof` and `sqlite3` on its
+  own `PATH`. A server run as `amesh mcp --parent <parent session id>` gives a child one
+  tool, `send_to_parent`.
 - **The parent's variables leak into children**: `CLAUDE_*` (session id, inbox socket,
   messaging token) into codex and agy shells, `CLAUDE_PID` and `TMUX` into claude
   children, plus the launching harness's own thread or session ids. Never use them for
@@ -407,7 +413,7 @@ shells can carry secrets, and the bracketed first letter keeps the pattern from 
 the shell that runs it:
 
 ```bash
-PAT='[a]cpx.*__queue-owner|[c]odex-acp|[c]laude-agent-acp|[a]gy_acp_server|[l]ocalharness_external'
+PAT='[a]cpx.*__queue-owner|[c]odex-acp|[c]laude-agent-acp|[a]gy acp|[a]gy_acp_server|[l]ocalharness_external'
 pgrep -f "$PAT" | wc -l                                      # 0 once your runs are closed
 P=$(pgrep -d, -f "$PAT") && ps -o pid,ppid,etime,rss,comm -p "$P"   # no args column
 ```
@@ -429,10 +435,11 @@ P=$(pgrep -d, -f "$PAT") && ps -o pid,ppid,etime,rss,comm -p "$P"   # no args co
 
 `--mcp-config <path>` **replaces** the `mcpServers` acpx itself would pass (from
 `~/.acpx/config.json` / `.acpxrc.json`) for that invocation. Servers the agent loads on
-its own still load on top: codex's `config.toml` `mcp_servers`, and claude's user-scope
-servers once `ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1` - where a same-named `--mcp-config`
-server wins. The path resolves against `--cwd`; paths *inside* the file are passed
-verbatim.
+its own still load on top: codex's `config.toml` `mcp_servers` and the login's ChatGPT
+apps (`codex_apps`), Claude Code's built-in ones (`claude-artifacts`), and claude's
+user-scope servers once `ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1` - where a same-named
+`--mcp-config` server wins. The path resolves against `--cwd`; paths *inside* the file are
+passed verbatim.
 
 **The file shape is not the standard one.** acpx wants a JSON *array* of named server
 objects; the standard object-keyed map fails with `Invalid mcpServers in <path>: expected
@@ -453,13 +460,13 @@ means stdio.
   with `server/discover`; a legacy server that *aborts* on the unexpected request kills
   the pipe. Fix the server (answer an error, or move to a current MCP SDK) or reach it
   over HTTP. The turn still exits **0**.
-- **A live queue owner refuses a config change** (it carries the config path plus a
-  fingerprint): `sessions close` first.
-- **Verify the effective set, not the file** - a one-shot `exec` that asks the agent which
-  MCP servers' tools it sees; the answer depends on the adapter's own config too.
-- acpx does no `${...}` expansion; whatever the agent expands resolves in the environment
-  it inherited from the **launcher**, so a variable like a session id resolves to *your*
-  id. Never let an identity flow in through the environment.
+- **A live queue owner refuses a config change** (`Session queue owner uses a different
+  MCP config`, exit 1): `sessions close` first.
+- **Verify the effective set, not the file**: ask the agent in a one-shot `exec` which MCP
+  tools it sees.
+- acpx does no `${...}` expansion; what the agent expands resolves in the environment it
+  inherited from the **launcher**, so a session-id variable resolves to *your* id. Never
+  let an identity flow in through the environment.
 
 ## Limits
 
@@ -488,13 +495,14 @@ means stdio.
 | 2 | usage error (`USAGE`): unknown, misplaced or conflicting flags, an empty or malformed `--agent`, `--timeout 0`, a missing prompt |
 | 3 | `--timeout` exceeded; also claude's 60 s `session/new` deadline |
 | 4 | no session found by the directory walk; an `--expect-record` mismatch |
-| 5 | permission denied in this turn; an Antigravity fixed-choice question |
+| 5 | permission denied in this turn |
 | 130 | interrupted (SIGINT/SIGTERM/SIGHUP once the prompt is queued) |
 
 The common ones - everything else is in [references/failures.md](references/failures.md):
 
 - `No acpx session found (searched up to <dir>)` (exit 4) - `sessions ensure --name <n>`
-  first; confirm `--cwd` is inside the same repo boundary (Rules 2).
+  first; confirm `--cwd` is inside the same repo boundary (Rules 2). On a session that did
+  exist, the agent's config entry changed under it (adapters.md).
 - `error: unknown option '--cwd'` (exit 2) - a global flag after the agent (Rules 1).
 - `Timed out after <ms>ms` (exit 3) - the wall clock ran out; the session is intact,
   re-prompt it. If the log stops at `[client] initialize (running)`, the adapter never
@@ -509,13 +517,7 @@ The common ones - everything else is in [references/failures.md](references/fail
 - `You've hit your usage limit` / `hit your individual spend limit` (exit 1) - an account
   quota with a reset time, landing mid-turn on every lane of that login. Stop the fan-out;
   do not retry before the reset.
-- `Session queue owner failed to start` (exit 1) - a slow owner start on a loaded host;
-  relaunch.
-- `Invalid mcpServers in <path>: expected array` (exit 1) - see MCP.
 
-Silent failures worth an explicit check: content-filter kills, MCP load failures and
-skipped MCP transports all end `[done] end_turn` with exit 0; a provider error can end as
-a clean `end_turn`; a denied agy write ends `[done] end_turn` with exit 5; a `--no-wait`
-prompt that "sent" may still be queued; `status` reads `running` long after completion;
-`sessions close` drops pending `--no-wait` prompts with no error and cancels the active
-turn, whose submitter exits 0 with `[done] cancelled`.
+Silent failures (exit 0) worth an explicit check: everything in Rules 5, a skipped MCP
+transport, a `--no-wait` prompt that "sent" but is still queued, and prompts dropped by
+`sessions close` (Rules 7).
