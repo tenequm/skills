@@ -1,8 +1,8 @@
 # V2 Migration Guide
 
-Comprehensive guide for migrating from `@modelcontextprotocol/sdk` v1 to v2. **v2 is stable**: `2.0.0` shipped 2026-07-27 alongside the released 2026-07-28 spec revision, with all nine packages cut simultaneously (they have versioned independently since - see "2.0.0 -> 2.3.1"). v1.x is now the legacy line - it "continues to receive bug fixes and security updates for at least 6 months after v2's release", with source on the long-lived [`v1.x` branch](https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x) rather than `main`. Canonical v2 docs (tutorial, troubleshooting, generated API reference): [ts.sdk.modelcontextprotocol.io/v2](https://ts.sdk.modelcontextprotocol.io/v2/).
+Comprehensive guide for migrating from `@modelcontextprotocol/sdk` v1 to v2. **v2 is stable**: `2.0.0` shipped 2026-07-27 alongside the released 2026-07-28 spec revision, with all nine packages cut simultaneously (they have versioned independently since - see "2.0.0 -> 2.6.0"). v1.x is now the legacy line - it "continues to receive bug fixes and security updates for at least six months after the v2 release (2026-07-27)", with source on the long-lived [`v1.x` branch](https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x) rather than `main`. Canonical v2 docs (tutorial, troubleshooting, generated API reference): [ts.sdk.modelcontextprotocol.io/v2](https://ts.sdk.modelcontextprotocol.io/v2/).
 
-> **Upgrading to v2 does not change your protocol revision.** v2 speaks the 2025-era wire by default; 2026-07-28 is opt-in via `versionNegotiation`. See "The Two Eras" in `SKILL.md` and `references/spec-2026-07-28.md`.
+> **Upgrading to v2 does not change your *client's* protocol revision**: it speaks the 2025-era wire until you set `versionNegotiation`. A *server* on `createMcpHandler` or `serveStdio` serves both eras by default. See "The Two Eras" in `SKILL.md` and `references/spec-2026-07-28.md`.
 
 ## Table of Contents
 - [Package Split](#package-split)
@@ -13,7 +13,7 @@ Comprehensive guide for migrating from `@modelcontextprotocol/sdk` v1 to v2. **v
 - [Error Model](#error-model)
 - [Transport Changes](#transport-changes)
 - [Middleware Packages](#middleware-packages)
-- [2.0.0 -> 2.3.1](#200---231-2026-09-23--09-28--10-02--10-05)
+- [2.0.0 -> 2.6.0](#200---260)
 - [Migration Checklist](#migration-checklist)
 
 ## Package Split
@@ -24,7 +24,7 @@ v1 ships as a single package. v2 splits into focused packages:
 |----|-----|---------|
 | `@modelcontextprotocol/sdk` | `@modelcontextprotocol/server` | Build MCP servers |
 | `@modelcontextprotocol/sdk` | `@modelcontextprotocol/client` | Build MCP clients |
-| (internal) | `@modelcontextprotocol/core` | Shared protocol types, schemas |
+| (internal) | `@modelcontextprotocol/core` | Zod schemas for the wire types. **The root exports no error classes or TypeScript types**: those come from `server` and `client` |
 | - | `@modelcontextprotocol/node` | Node.js HTTP transport middleware |
 | - | `@modelcontextprotocol/express` | Express middleware + DNS rebinding protection |
 | - | `@modelcontextprotocol/hono` | Hono middleware |
@@ -48,8 +48,8 @@ import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 // v2
 import { McpServer } from "@modelcontextprotocol/server";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
-import { StdioServerTransport } from "@modelcontextprotocol/server";
-import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/core";
+import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 ```
 
 ### Client
@@ -67,7 +67,7 @@ import { Client } from "@modelcontextprotocol/client";
 | Requirement | v1 | v2 |
 |-------------|----|----|
 | Module system | CJS + ESM | **ESM-first; CJS builds restored in 2.0.0-beta.2** ([PR #2405](https://github.com/modelcontextprotocol/typescript-sdk/pull/2405): every package emits `.mjs`/`.d.mts` and `.cjs`/`.d.cts` with a `require` exports condition) |
-| Node.js | 16+ | **20+** (Bun and Deno also supported) |
+| Node.js | 18+ | **20+** (Bun and Deno also supported) |
 | Schema library | Zod v3 or v4 (since v1.23) | Any [Standard Schema](https://standardschema.dev) library (Zod v4, Valibot, ArkType) - `zod` is no longer a peer dependency ([PR #1824](https://github.com/modelcontextprotocol/typescript-sdk/pull/1824)). For raw JSON Schema, use the `fromJsonSchema` adapter. |
 
 ### ESM Migration
@@ -131,7 +131,7 @@ server.registerTool("search_docs", {
 
 Key differences:
 - Config object instead of positional args (no more overload ambiguity - [#452](https://github.com/modelcontextprotocol/typescript-sdk/issues/452))
-- `inputSchema` must be `z.object()` (not raw shape `{ key: z.string() }`)
+- `inputSchema` should be `z.object()` (a raw shape `{ key: z.string() }` still works through a deprecated overload)
 - `title` field for human-readable display name
 - `outputSchema` support for typed outputs
 
@@ -173,7 +173,7 @@ server.registerTool("my-tool", config, async (args, ctx) => {
   });
 
   // Elicitation (request user input) - 2025-era only: throws on a 2026-07-28
-  // connection. For both eras return inputRequired(...) instead (SKILL.md "Extensions").
+  // connection. Return inputRequired(...) instead (extensions-registry.md "Elicitation").
   const input = await ctx.mcpReq.elicitInput({
     message: "Please confirm the operation",
     requestedSchema: { type: "object", properties: { confirm: { type: "boolean" } } },
@@ -188,21 +188,16 @@ server.registerTool("my-tool", config, async (args, ctx) => {
 
 ### Zod v4 Required
 
-v2 uses Zod v4 as a peer dependency. The SDK's internal schemas import `zod/v4`:
-
-```typescript
-// v2 internals
-import * as z from "zod/v4";
-```
+`@modelcontextprotocol/server` depends on `zod@^4.2.0` itself; it is not a peer dependency.
 
 **Public API uses Standard Schema interfaces** - any library implementing `StandardSchemaWithJSON` works:
 - Zod v4
 - ArkType
 - Valibot
 
-### inputSchema Must Be z.object()
+### Prefer z.object() for inputSchema
 
-v1 accepted raw shapes `{ key: z.string() }` and wrapped them internally. v2 requires explicit `z.object()`:
+Both lines wrap a raw shape `{ key: z.string() }` internally, but on v2 that overload is `@deprecated` and it cannot carry object-level `refine` rules:
 
 ```typescript
 // v1 - raw shape (implicitly wrapped)
@@ -211,7 +206,7 @@ server.tool("my-tool", "desc", {
   limit: z.number().optional(),
 }, handler);
 
-// v2 - explicit z.object()
+// v2 - z.object()
 server.registerTool("my-tool", {
   inputSchema: z.object({
     query: z.string(),
@@ -234,7 +229,7 @@ import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 throw new McpError(ErrorCode.InternalError, "Something broke");
 
 // v2
-import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/core";
+import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server"; // or /client
 throw new ProtocolError(ProtocolErrorCode.InternalError, "Something broke");
 ```
 
@@ -243,11 +238,11 @@ throw new ProtocolError(ProtocolErrorCode.InternalError, "Something broke");
 v2 splits errors into wire errors and local errors:
 
 ```typescript
-import { SdkError, SdkErrorCode } from "@modelcontextprotocol/core";
+import { SdkError, SdkErrorCode } from "@modelcontextprotocol/server"; // or /client
 
 // Local SDK errors that never cross the wire
-throw new SdkError(SdkErrorCode.NOT_CONNECTED, "Not connected to transport");
-throw new SdkError(SdkErrorCode.REQUEST_TIMEOUT, "Request timed out");
+throw new SdkError(SdkErrorCode.NotConnected, "Not connected to transport");
+throw new SdkError(SdkErrorCode.RequestTimeout, "Request timed out");
 ```
 
 ### Unknown / Disabled Tool Error Semantics Changed
@@ -359,7 +354,7 @@ Why it matters concretely: before this, "the client hard-rejected a conforming s
 
 - **Schema modules consolidated into `@modelcontextprotocol/core`** ([PR #2477](https://github.com/modelcontextprotocol/typescript-sdk/pull/2477)) - packages resolve them as a runtime dependency instead of bundling private copies, so an app importing more than one package "now evaluates a single shared schema graph with shared object identity". `core` gains a `./internal` subpath (SDK-internal; may change in any release), and the four core packages version together.
 - **The client response cache is now string-valued** ([PR #2468](https://github.com/modelcontextprotocol/typescript-sdk/pull/2468)) - **breaking for custom `ResponseCacheStore` implementations**: `CacheEntry.value` is now `string`; persist and return it verbatim, `JSON.parse` to inspect. Entries written by an older SDK "fail decode once (reported, dropped) and are rewritten on the next fetch".
-- **Startup cost moved off the hot path**: wire schemas and the Ajv engine are both built lazily on first validation ([PR #2476](https://github.com/modelcontextprotocol/typescript-sdk/pull/2476), [PR #2458](https://github.com/modelcontextprotocol/typescript-sdk/pull/2458)). For Cloudflare Workers, where lazy construction lands in the request path, call the new **`preloadSchemas()`** at module scope - the workerd export condition does it automatically ([PR #2483](https://github.com/modelcontextprotocol/typescript-sdk/pull/2483)).
+- **Startup cost moved off the hot path**: wire schemas and the Ajv engine are both built lazily on first validation ([PR #2476](https://github.com/modelcontextprotocol/typescript-sdk/pull/2476), [PR #2458](https://github.com/modelcontextprotocol/typescript-sdk/pull/2458)). For Cloudflare Workers, where lazy construction lands in the request path, the `workerd` build calls **`preloadSchemas()`** at module scope for you; call it yourself if your bundler does not use that export condition ([PR #2483](https://github.com/modelcontextprotocol/typescript-sdk/pull/2483)).
 
 ### Fixes worth knowing (beta.5 / 2.0.0)
 
@@ -371,9 +366,9 @@ Why it matters concretely: before this, "the client hard-rejected a conforming s
 - **SSE keep-alive frames** ([PR #2541](https://github.com/modelcontextprotocol/typescript-sdk/pull/2541)) - `createMcpHandler`'s `keepAliveMs` now applies to every HTTP SSE stream it serves.
 - The 2025-era `tasks/*` wire vocabulary is `@deprecated` and excluded from the typed method maps (`RequestMethod`, `RequestTypeMap`, `ResultTypeMap`, `NotificationTypeMap` have no `tasks/*` entries).
 
-## 2.0.0 -> 2.3.1 (2026-09-23 / 09-28 / 10-02 / 10-05)
+## 2.0.0 -> 2.6.0
 
-The nine packages stopped versioning in lockstep after 2.0.0: `server`/`client`/`core` are at 2.3.1, `node` 2.1.1, `express`/`hono` 2.0.2, `fastify` 2.0.1. Upgrade `express` together with `server` if you use its auth middleware - `express` 2.0.1 does not pass `expectedResource` on.
+The packages stopped versioning in lockstep after 2.0.0: `server`/`client`/`core` are at 2.6.0, `node` 2.1.3, `express` 2.0.3, `hono` 2.0.2, `fastify` 2.0.1. Upgrade `express` together with `server` if you use its auth middleware - `express` 2.0.1 does not pass `expectedResource` on.
 
 **2.1.0** - everything previously "fixed on `main`" (4 MiB body limit + `413`, 100-message batch cap, `MCP-Protocol-Version` enforcement, `Mcp-Name` on tasks, request id `0`); `StdioServerTransport` closes on stdin EOF and aborts in-flight requests; per-primitive OAuth step-up via `scopeChallenge` / `requireScopes(...)` on `registerTool`/`registerResource`/`registerPrompt` (answers `403 insufficient_scope` before the handler runs); client DPoP (`OAuthClientProvider.dpop()`).
 
@@ -385,7 +380,15 @@ The nine packages stopped versioning in lockstep after 2.0.0: `server`/`client`/
 
 `createMcpHandler(() => sharedServer)` answers a request that overlaps another with `500` / `-32603`, reported only through `onerror`. A plain `node:http` listener without its own error handling gets an unhandled rejection that ends the process. Also in 2.3.0: `maxToolInputElements` and `expectedResource` (both off by default, both security-relevant - see `SKILL.md`); `allowedOrigins` accepts `<scheme>://*`; `registerTool` converts schemas lazily; `prompts/get` without `arguments` validates as `{}`; `tasks/get` / `tasks/cancel` servable on 2026-07-28 connections (register them only when `ctx.era === 'legacy'` if they are meant for 2025-era clients only); the client no longer follows cross-origin redirects (`redirectPolicy: 'follow'` restores it, GHSA-6prh-2h8m-c8cw).
 
-**On `main`, unreleased after 2.3.1**: `x-mcp-header` on a `number`-typed parameter is rejected, matching the spec.
+**2.4.0** (2026-10-23) - Skills extension (`/ext/skills`). `x-mcp-header` on a `number` parameter is rejected: 2026-07-28 HTTP clients stop listing the tool. An `outputSchema` built with `z.object(...).meta({ id })` is no longer wrapped in `{ result: ... }` for 2025-era clients, so one that read `structuredContent.result` must read `structuredContent`. Schemas with an invalid-URI `$id`/`$ref` such as `my_tool:output` stop compiling.
+
+**2.5.0** (2026-12-08) - `structuredContent` without `content` now gets a JSON text block instead of `content: []`. New options: `logger`, `openTelemetry: true` (adds an `@opentelemetry/api` dependency), and experimental `extensions: [...]` with `tools/call` middleware through `ctx.use(...)`. A `tools/call` whose `x-mcp-header` argument is an object or array gets `400` / `-32020`.
+
+**2.6.0** (2026-12-17) - Tasks and Events extensions (`/ext/tasks`, `/ext/events`), both experimental and 2026-07-28 only. Wire-visible changes: invalid params on a spec method answer `-32602` instead of `-32603`; a tool that throws `MissingRequiredClientCapabilityError` answers JSON-RPC `-32021` (HTTP 400) on 2026-07-28 instead of an `isError` result; event-store stream IDs changed (see `transport-patterns.md`). `SkillsExtension.attach()` is deprecated in favor of `extensions`. Host/Origin allowlists match case-insensitively.
+
+**v1 since 1.32.1**: 1.32.2 allows registering after `connect()` when the capability was declared (#893). 1.32.3 has the same event-store change and answers `415` to compressed bodies in its Express parsers.
+
+**Merged but unreleased on 2026-12-24**: the Ajv validator memory leak (#2605, both lines), 2020-12 tool schemas on v1 (#2084), and Server Card handlers on v2.
 
 ## Migration Checklist
 
@@ -396,7 +399,7 @@ The nine packages stopped versioning in lockstep after 2.0.0: `server`/`client`/
 - [ ] Set tool annotations on all tools
 - [ ] Use `isError: true` for all tool-level errors (not McpError for validation)
 - [ ] Bump to SDK >= v1.32.0 (plain JSON Schema throws since 1.28.0; 1.32.0 is the current security floor)
-- [ ] Register all tools/resources before `connect()` ([#893](https://github.com/modelcontextprotocol/typescript-sdk/issues/893))
+- [ ] Declare `capabilities` in the constructor if you register after `connect()` ([#893](https://github.com/modelcontextprotocol/typescript-sdk/issues/893), needs >= 1.32.2); otherwise register first
 - [ ] Ensure per-request server+transport pattern (not shared instances)
 
 ### Phase 2: Migrate (v2 is stable - you can do this now)
@@ -412,14 +415,13 @@ The nine packages stopped versioning in lockstep after 2.0.0: `server`/`client`/
 - [ ] Remove any SSEServerTransport usage
 - [ ] Add `outputSchema` + `structuredContent` to tools
 - [ ] Replace per-request transport wiring with `createMcpHandler(factory)` (`toNodeHandler` for Express)
-- [ ] Decide your era explicitly: leave `versionNegotiation` absent to stay on the 2025 wire (recommended unless you control both ends), or set `'auto'` / `{ pin: '2026-07-28' }`
-- [ ] Test against the era you chose - `MCP-Protocol-Version: 2025-11-25` for the legacy wire, `2026-07-28` for the modern one
+- [ ] Servers: keep `createMcpHandler`'s default (both eras) and test both. Clients: leave `versionNegotiation` absent to stay on the 2025 wire, or set `'auto'` / `{ pin: '2026-07-28' }`
 
 ### Phase 3: Optimize (after migration)
 
 - [ ] Add `outputSchema` to all tools for typed outputs
 - [ ] Implement dynamic tool loading for large tool sets
-- [ ] Use `structuredContent` for all responses
+- [ ] Mirror `structuredContent` in `content`, or omit `content` on server >= 2.5.0
 - [ ] Review DNS rebinding protection (guard `createMcpHandler`; set `allowedHosts` on non-loopback binds)
 - [ ] Set `expectedResource` on `requireBearerAuth` and `maxToolInputElements` on `McpServer` - both default off
 - [ ] Remove any Zod v3 compatibility shims
@@ -432,8 +434,6 @@ v2 stable shipped **2026-07-27**, alongside the released 2026-07-28 spec revisio
 
 The second sentence is the one that sets the real deadline: **v1 will never speak a revision past 2025-11-25** - the v1.x README now says it outright: *"Support for the 2026-07-28 spec is not planned for v1.x"*. Fixes for six-plus months, but no path to 2026-07-28 or anything after it, so "v1 still gets patches" is not a reason to stay if you need the modern wire. The repo also added `VERSIONING.md` and a `DEPENDENCY_POLICY.md` (including a 7-day `minimumReleaseAge` supply-chain cooldown on lockfile entries) alongside it.
 
-In practice the ecosystem is still on v1: the official reference servers (`server-filesystem`, `server-memory`, `server-everything`) were republished 2026-08-31 still pinning `"@modelcontextprotocol/sdk": "^1.30.0"`, which is why the v1 draft-07 defect in `sdk-bugs.md` has such a wide blast radius.
+The official reference servers (`server-filesystem`, `server-memory`, `server-everything`) now ship on v2. New code should target v2; the `@modelcontextprotocol/codemod` `v1-to-v2` codemod handles the mechanical parts.
 
-New code should target v2; the `@modelcontextprotocol/codemod` `v1-to-v2` codemod handles the mechanical parts.
-
-Two reasons to move sooner rather than later, both v1-only defects with no backport: `z.union()`/`z.discriminatedUnion()` still produce empty schemas on every released v1 including 1.30.0 ([PR #2017](https://github.com/modelcontextprotocol/typescript-sdk/pull/2017) is still open), and the concurrent-transport-closure stack overflow ([#1699](https://github.com/modelcontextprotocol/typescript-sdk/issues/1699)) was fixed on the v2 line only.
+One v1-only defect with no fix coming: a top-level `z.union()`/`z.discriminatedUnion()` still publishes an empty schema on every released v1, and the backport ([PR #2017](https://github.com/modelcontextprotocol/typescript-sdk/pull/2017)) was closed unmerged.
