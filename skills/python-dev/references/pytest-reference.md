@@ -4,7 +4,7 @@ Modern Python testing with pytest and key plugins.
 
 **Docs**: https://docs.pytest.org/en/stable/ | **GitHub**: https://github.com/pytest-dev/pytest | **Tracked line**: pytest 9.x
 
-> **Heads up (8 -> 9)**: pytest 9.0 adds native `[tool.pytest]` TOML configuration (alongside the still-supported `[tool.pytest.ini_options]`), built-in subtests, and stricter mode. It drops Python 3.9 and turns previously-deprecated behaviours into errors. pytest 8.4 already failed (instead of warn-skipping) async tests without an asyncio plugin and made `yield` in tests an error. pytest 9.0.3 fixes CVE-2025-71176 in temp-directory creation - upgrade if you are on 9.0.0/9.0.1/9.0.2.
+> **Heads up (8 -> 9)**: pytest 9.0 adds native `[tool.pytest]` TOML configuration (alongside the still-supported `[tool.pytest.ini_options]`), built-in subtests, and stricter mode. It drops Python 3.9 and turns previously-deprecated behaviours into errors. pytest 8.4 already failed (instead of warn-skipping) async tests without an asyncio plugin and made `yield` in tests an error. pytest 9.0.3 fixes CVE-2025-71176 in temp-directory creation - upgrade from anything older, 8.x included. **9.2** applies `filterwarnings` to warnings raised during startup, and with strict markers it rejects unregistered names in `-m`.
 
 ## Installation
 
@@ -21,7 +21,7 @@ uv run pytest tests/test_models.py::test_create  # Specific test
 uv run pytest -x                       # Stop on first failure
 uv run pytest -x --pdb                 # Drop into debugger on failure
 uv run pytest -k "test_user"           # Match test names
-uv run pytest -m "not slow"            # Skip marked tests
+uv run pytest -m "not slow"            # Skip marked tests (register the marker first)
 uv run pytest -v                       # Verbose output
 uv run pytest --tb=short               # Short tracebacks
 uv run pytest -n auto                  # Parallel (needs pytest-xdist)
@@ -36,6 +36,8 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"                  # pytest-asyncio: auto-detect async tests
+# Required with filterwarnings = ["error"]: unset, pytest 9.2 stops with an INTERNALERROR.
+asyncio_default_fixture_loop_scope = "function"
 # pytest 9.0 silently ignored --strict-markers/--strict-config given via addopts.
 # The ini keys work on 9.0 and 9.1 alike; `strict` is the shorthand for all four
 # strictness axes (config, markers, xfail, parametrization ids).
@@ -53,6 +55,10 @@ filterwarnings = [
 ]
 ```
 
+For a new project, pytest recommends `addopts = ["-ra", "--import-mode=importlib"]`. Without it, two
+test files with the same name, such as `tests/test_api.py` and `tests/integration/test_api.py`,
+fail collection unless the test directories have an `__init__.py`.
+
 ### Coverage Config
 
 ```toml
@@ -62,12 +68,12 @@ branch = true
 omit = ["*/tests/*", "*/__pycache__/*"]
 
 [tool.coverage.report]
-exclude_lines = [
-    "pragma: no cover",
+# `exclude_also` keeps coverage's defaults (pragma: no cover, `...` bodies,
+# TYPE_CHECKING blocks); `exclude_lines` would replace them.
+exclude_also = [
     "def __repr__",
     "raise NotImplementedError",
     "if __name__ == .__main__.:",
-    "if TYPE_CHECKING:",
 ]
 fail_under = 80
 ```
@@ -101,7 +107,9 @@ def pytest_asyncio_loop_factories(config, item):
     }
 ```
 
-Select one per test with `@pytest.mark.asyncio(loop_factories=["uvloop"])`.
+Every async test then runs once per factory the hook returns.
+`@pytest.mark.asyncio(loop_factories=["uvloop"])` narrows one test to the named factories; an
+unknown name skips the test.
 
 Breaking changes in 1.0: the `event_loop` fixture was removed - use `asyncio.get_running_loop()`
 inside tests. 1.3 dropped Python 3.9 and added pytest 9 compatibility. **1.4.0 deprecated
@@ -159,7 +167,7 @@ def db_session(database):
 @pytest.fixture
 def make_user():
     created = []
-    def _make(name="test", email="[email protected]"):
+    def _make(name="test", email="user@example.com"):
         user = User(name=name, email=email)
         created.append(user)
         return user
@@ -188,6 +196,8 @@ def app():
 | `tmp_path` | `pathlib.Path` to unique temp directory |
 | `monkeypatch` | Modify objects/env vars (auto-reverted) |
 | `capsys` | Capture stdout/stderr |
+| `caplog` | Capture log records |
+| `subtests` | Report several checks in one test: `with subtests.test(i=i):` (pytest 9) |
 | `request` | Test metadata (params, markers, etc.) |
 
 ### monkeypatch Examples
@@ -266,12 +276,13 @@ tests/
 ## Justfile Recipes
 
 ```just
+[positional-arguments]
 test *ARGS:
-    uv run pytest {{ARGS}}
+    uv run pytest "$@"
 
 test-cov:
     uv run pytest --cov=src --cov-report=term-missing
 
 test-watch:
-    uv run pytest -x --watch   # Needs pytest-watch plugin
+    uv run ptw . --patterns '**/*.py' -x   # uv add --dev pytest-watcher
 ```
