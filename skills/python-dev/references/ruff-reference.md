@@ -2,9 +2,9 @@
 
 Extremely fast Python linter and formatter, written in Rust. Replaces flake8, black, isort, pyupgrade.
 
-**Docs**: https://docs.astral.sh/ruff/ | **GitHub**: https://github.com/astral-sh/ruff | **Tracked line**: ruff 0.16.x
+**Docs**: https://docs.astral.sh/ruff/ | **GitHub**: https://github.com/astral-sh/ruff | **Tracked line**: ruff 0.17.x
 
-> **Heads up**: ruff **0.16 is the big one** - the default rule set went from 59 to 413 rules, 18 opinionated `E`/`F` rules were dropped from that default set, and `ruff format` now formats Python blocks inside Markdown by default. A `select` list replaces the defaults, so prefer `extend-select`/`ignore`. 0.16 also adds line-level `ruff: ignore` comments and `--add-ignore`, and `format --check` gained the linter's `--output-format github`. Earlier: 0.14 moved the default target Python to 3.14; 0.15 shipped the 2026 formatter style guide and block-level suppressions. Pinning `target-version` in `pyproject.toml` keeps formatter output reproducible across upgrades.
+> **Heads up**: ruff **0.16** raised the default rule set from 59 to 413 rules, dropped 18 opinionated `E`/`F` rules from it, and made `ruff format` format Python blocks inside Markdown by default. A `select` list replaces the defaults, so widen with `extend-select` and narrow with `ignore`. **0.17** takes seven timezone rules (`DTZ001`, `DTZ005`, `DTZ006`, `DTZ007`, `DTZ011`, `DTZ012`, `DTZ901`) back out and adds `F406`, which leaves 407. The formatter, `I001` and `E501` now consistently ignore trailing pragma comments when measuring line length, so some lines and imports may reformat. Without `target-version` or `requires-python`, rules target Python 3.11. Formatter output depends on the ruff version as well as on `target-version`, so also pin ruff through `uv.lock` for reproducible output.
 
 ## Usage
 
@@ -18,12 +18,12 @@ uv run ruff check --diff .       # Show what would change
 uv run ruff format .             # Format code
 uv run ruff format --check .     # Check without changing
 
-# Combined (lint + format in one go)
-uv run ruff check --fix && uv run ruff format
+# Combined (--exit-zero: otherwise one unfixable violation skips the formatter)
+uv run ruff check --fix --exit-zero && uv run ruff format
 
 # Info
 ruff rule E501                   # Explain a rule
-ruff rule --all                  # List all rules
+ruff rule --all                  # Full docs of every rule (very long)
 ```
 
 ## pyproject.toml Configuration
@@ -32,32 +32,27 @@ ruff rule --all                  # List all rules
 
 ```toml
 [tool.ruff]
-target-version = "py313"
+required-version = ">=0.17.8"    # optional: any older ruff refuses to run
+target-version = "py314"         # defaults to requires-python
 line-length = 100
 indent-width = 4
 
-exclude = [
-    ".git",
-    ".venv",
-    "__pycache__",
-    "build",
-    "dist",
-    "*.egg-info",
-]
+# Adds to the default excludes (.git, .venv, dist, node_modules, ...); a plain
+# `exclude` REPLACES them. Files in .gitignore are skipped anyway.
+extend-exclude = ["generated"]
 ```
 
 ### Lint Rules
 
 ```toml
 [tool.ruff.lint]
-# Ruff 0.16 enables 413 rules by default (up from 59), and dropped 18 opinionated
-# E/F rules from that set. Writing a `select` list REPLACES the default set, so
-# `select = ["E","F","I","UP"]` now yields a weaker linter than no config at all.
+# Ruff enables 407 rules by default. Writing a `select` list REPLACES that set, so
+# `select = ["E","F","I","UP"]` (108 rules) is weaker than no config at all.
 # Start from the defaults and narrow with `ignore`, or widen with `extend-select`.
+# E501 (line too long) is off by default, so it needs no `ignore`.
 ignore = [
-    "E501",   # line too long - formatter handles it
-    "UP007",  # X | Y unions - Optional[X] is more readable
-    "UP006",  # type vs Type - both valid
+    "UP007",  # allow Union[X, Y]
+    "UP045",  # allow Optional[X] - more readable than X | None
 ]
 
 # Allow auto-fix for all enabled rules
@@ -67,19 +62,19 @@ unfixable = []
 
 ### Extended Rule Sets (add when needed)
 
-Use `extend-select`, not `select` - it adds to ruff 0.16's default set instead of replacing it.
-Some of these are already on by default (a mutable-default arg raises `B006` with no config at
-all), while `S`, `T20` and `ERA` are not.
+Use `extend-select`, not `select` - it adds to the default set instead of replacing it. `B`, `SIM`
+and `RUF` are already mostly on by default (a mutable default argument raises `B006` with no
+config at all). `S` and `PTH` have only two or three rules on, `T20` and `ERA` none.
 
 ```toml
 [tool.ruff.lint]
 extend-select = [
-    "B",   # flake8-bugbear - common bugs and design problems (partly default in 0.16)
+    "B",   # flake8-bugbear - common bugs and design problems
     "SIM", # flake8-simplify - simplification suggestions
     "RUF", # ruff-specific rules
     "S",   # flake8-bandit - security issues
     "PTH", # flake8-use-pathlib - prefer pathlib over os.path
-    "T20", # flake8-print - no print() in production code
+    "T20", # flake8-print - no print()/pprint() in production code
     "ERA", # eradicate - commented-out code detection
 ]
 ```
@@ -110,7 +105,7 @@ lines-after-imports = 2
 [tool.ruff.format]
 quote-style = "double"        # double (default) or single
 indent-style = "space"        # space (default) or tab
-line-ending = "lf"            # lf, cr-lf, cr, auto, native
+line-ending = "lf"            # auto (default), lf, cr-lf, native
 skip-magic-trailing-comma = false
 docstring-code-format = true  # Format code in docstrings
 ```
@@ -119,16 +114,16 @@ docstring-code-format = true  # Format code in docstrings
 
 | Code | Name | What It Catches |
 |------|------|-----------------|
-| E | pycodestyle | Syntax errors, whitespace issues |
+| E | pycodestyle | Import placement, comparisons, line length (most whitespace rules are preview-only) |
 | W | pycodestyle warnings | Whitespace warnings |
 | F | Pyflakes | Undefined names, unused imports, redefined names |
 | I | isort | Import order and grouping |
-| UP | pyupgrade | Outdated Python syntax (dict() vs {}, old-style formatting) |
-| B | flake8-bugbear | Common bugs (mutable default args, except Exception) |
+| UP | pyupgrade | Outdated Python syntax (`Optional[X]`, `List[X]`, `%` and `.format()` strings) |
+| B | flake8-bugbear | Common bugs (mutable default args, loop variables captured in closures) |
 | SIM | flake8-simplify | Code simplification (if/else to ternary, dict.get) |
 | S | flake8-bandit | Security issues (hardcoded passwords, SQL injection) |
 | RUF | Ruff-specific | Ruff's own rules (unused noqa, mutable class default) |
-| T20 | flake8-print | print() statements (remove for production) |
+| T20 | flake8-print | print() and pprint() calls (remove for production) |
 | PTH | flake8-use-pathlib | os.path vs pathlib suggestions |
 | ERA | eradicate | Commented-out code |
 | N | pep8-naming | Naming conventions |
@@ -165,7 +160,7 @@ is a legacy alias - and `rev` must be kept in step with the ruff pin in `pyproje
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.6
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: [--fix]
@@ -180,10 +175,11 @@ repos:
   run: uv run ruff check --output-format github .
 
 - name: Format check
-  run: uv run ruff format --check .
+  run: uv run ruff format --check --output-format github .
 ```
 
-The `--output-format github` flag produces annotations that show inline in PRs.
+The `--output-format github` flag produces annotations that show inline in PRs. Setting
+`RUFF_OUTPUT_FORMAT: github` in the job's `env` covers both commands.
 
 ## Editor Integration
 
@@ -192,24 +188,39 @@ Ruff has first-party VS Code extension and LSP. With uv projects, the extension 
 ## Suppression Comments
 
 ```python
-x = 1  # noqa: E741       # Suppress specific rule
-x = 1  # noqa              # Suppress all rules on this line
+import json  # noqa: F401
+import math  # ruff: ignore[F401]
 
-# ruff: noqa: E741         # Suppress rule for entire file (top of file)
+
+# ruff: ignore[B006]
+def add(item, items=[]):  # covers the next statement, here the def header
+    return [*items, item]
+
+
+# ruff: disable[B006]
+def push(item, items=[]):
+    return [*items, item]
+
+
+# ruff: enable[B006]
 ```
 
-Clean up stale suppressions:
-```bash
-uv run ruff check --extend-select RUF100  # Flag unused noqa comments
-```
+`# ruff: file-ignore[F401]` on its own line suppresses a rule for the whole file.
+
+Use rule codes: names such as `unused-import` work in these comments only in preview mode.
+
+Unused suppressions are reported as `RUF100`, which is on by default; `ruff check --fix` removes
+them. On an existing codebase, `ruff check --add-ignore` suppresses every current violation so you
+can fix them over time.
 
 ## Migration from Other Tools
 
 ### From black
-Ruff format is compatible with black. Remove black, add ruff format config:
+Ruff format is compatible with black as long as the line length matches. Remove black and carry
+that setting over (both default to 88):
 ```toml
-[tool.ruff.format]
-quote-style = "double"    # black default
+[tool.ruff]
+line-length = 100         # whatever [tool.black] had
 ```
 
 ### From flake8

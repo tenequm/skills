@@ -7,6 +7,78 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+### Added
+
+- Quick Start creates a first test. Without one pytest exits 5 and the `pre-push` hook blocks
+  every push.
+- `[tool.uv] required-version`, `pytest-cov` (the `test-cov` recipe never worked without it), a
+  registered `slow` marker and `asyncio_default_fixture_loop_scope = "function"` in the template.
+- lefthook: a pre-push job can be skipped (lefthook#1612), one hook config per repository, and
+  `lefthook run pre-commit --all-files`.
+- Migration: `ty check --add-ignore` and `ruff check --add-ignore` as baselines; `core.hooksPath`
+  and leftover `.old` files; `uv init --bare` for projects with no `pyproject.toml`.
+- References: ruff's own suppression comments and `required-version`; ty's stricter rule set,
+  `sarif` output, `--exit-zero-on-warning` and `return-type-inference`; uv `exclude-newer`;
+  pytest `--import-mode=importlib`, `caplog` and `subtests`.
+
+### Changed
+
+- ty is stable since 1.0, so the beta caveats are gone. Pydantic, attrs and Django have built-in
+  support; `replace-imports-with-any` is no longer suggested for SQLAlchemy as a whole.
+- The template targets Python 3.14; 3.13 now gets security fixes only.
+- Type checking covers `tests/` as well as `src/`.
+- `license = "MIT"` replaces the deprecated table form (PEP 639).
+- Ruff's default rule set is 407 rules in 0.17, down from 413.
+- CI uses `astral-sh/setup-uv@v10.4.2`, `uv sync --locked`, and GitHub annotations for ty and
+  `ruff format`.
+- Dev-dependency floors raised to the tracked versions. lefthook below 2.2.2 can lose unstaged
+  edits when linked worktrees commit at the same time.
+
+### Removed
+
+- `uv python pin` from Quick Start: it fails when `uv init` picked a newer Python. `uv init
+  --python` sets both values.
+- `[tool.ruff.lint] exclude` from the template; it never matched files inside those directories.
+- The `E501` ignore: the rule is off by default.
+
+### Fixed
+
+- Ruff: `Optional[X]` is covered by `UP045`, not `UP007`, so the template's ignore did not do what
+  its comment said. Wrong default-target claim for 0.14, invalid `line-ending = "cr"`, an
+  `exclude` that replaced the defaults, and inaccurate rule descriptions.
+- Justfile: `test` passes quoted arguments through, and `fix` formats even when a violation
+  cannot be fixed.
+- lefthook: only partially staged files are hidden from hooks; `glob_matcher: doublestar` disables
+  the template's ruff jobs unless their globs change; a fixer in `pre-push` lets the push through;
+  `text/x-python` can miss ordinary modules; five pre-commit hooks are not replicated, not four;
+  `assert_lefthook_installed` does nothing in a clone where `lefthook install` never ran.
+- setup-uv: the `auto` cache is also off on tag pushes, and the action does not install Python;
+  `uv sync` does.
+- Migration: hooks are installed after `lefthook.yml` exists, the build system is copied too, and
+  the packages behind the pytest config are added, and the code is formatted before the first
+  `just check`.
+- Quick Start and the migration steps add `.coverage` to `.gitignore`, and `just clean` removes it.
+- `python -m my_project` failed on the generated project; the workflow uses `uv run my-project`.
+- ty: `empty-body` was renamed and now fails the build, a mypy-coded `type: ignore[code]` does not
+  silence ty, and the `Unknown` example was wrong for module variables.
+- pytest: with pytest-asyncio installed, the reference config crashed 9.2 at startup; `--watch`
+  does not exist; coverage's `exclude_lines` dropped the default exclusions; every async test runs
+  once per loop factory.
+- uv: `--python-pin`, `uv version`, `--bounds` on 0.x versions, the Linux link mode, the removed
+  `--native-tls`, and what happens to scripts without a build system.
+- just: two example blocks did not parse, and backticks do not run at parse time.
+
+### Security
+
+- uv: recommends 0.13.10 or newer (GHSA-hq85-5cpj-mr62, GHSA-2cv4-cqwr-gwf7, GHSA-vjvj-3m3f-fgmm).
+- pytest: CVE-2025-71176 affects everything before 9.0.3, not only 9.0.0 to 9.0.2.
+- The `private-key` and `merge-conflict` guards passed on file names starting with `-`.
+- The `commit` recipe in the just reference executed `$(...)` found in the message.
+
+Verified against: uv@0.14.0, ty@1.5.0, ruff@0.17.8, pytest@9.2.0, pytest-asyncio@1.5.0, lefthook@2.3.3
+
 ## [0.3.1] - 2026-11-05
 
 ### Removed
