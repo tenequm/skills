@@ -29,7 +29,7 @@ export default defineConfig({
 });
 ```
 
-The `exclude` keeps Vitest from picking up Playwright's `*.spec.ts` files. The plugin replaces `browser` with an in-memory fake, applies the Vite config from `wxt.config.ts`, and sets up auto-imports, aliases and `import.meta.env.BROWSER`. Do not hand-mock `globalThis.browser`.
+The `exclude` keeps Vitest from picking up Playwright's `*.spec.ts` files. The plugin replaces `browser` with an in-memory fake and sets up auto-imports, aliases and `import.meta.env.BROWSER`. It does not apply Vite plugins from `wxt.config.ts`; repeat any the tests need in `vitest.config.ts`. Do not hand-mock `globalThis.browser`.
 
 ```ts
 // utils/__tests__/theme.test.ts
@@ -132,7 +132,7 @@ wxt zip -b firefox   # also writes .output/{name}-{version}-sources.zip
 - `{name}` and `{version}` come from `package.json`. Bump `version` there; do not set it in the manifest.
 - The default file name template is `{{name}}-{{packageVersion}}-{{browser}}{{modeSuffix}}.zip`; change it with `zip.artifactTemplate`.
 - Firefox review needs the sources zip and a `README.md` or `SOURCE_CODE_REVIEW.md` with build steps. Extract the zip and confirm `npm i && npm run zip:firefox` reproduces the same output.
-- `zip.includeSources`, `zip.excludeSources` and `zip.dotSources` control what goes in the sources zip. `.env` files change chunk hashes: remove them before zipping, or include them only if they hold no secrets.
+- `zip.includeSources`, `zip.excludeSources` and `zip.dotSources` control what goes in the sources zip. Setting `includeSources` drops every file it does not match. Hidden files, `.env` included, are left out unless you name them in `includeSources` or set `dotSources: true`, which with the default `includeSources` also adds `.git/`. `.env` files change chunk hashes: remove them before zipping, or include them only if they hold no secrets.
 - Safari: `wxt build -b safari`, then `xcrun safari-web-extension-packager .output/safari-mv2`. Safari needs a native app wrapper from Xcode; WXT does not automate it.
 
 ## Submitting to stores
@@ -145,7 +145,9 @@ wxt submit init
 
 This walks through each store and writes the credentials to `.env.submit`. Keep that file out of git.
 
-**Chrome Web Store API v1 stopped working on 15 October 2026.** When `wxt submit init` asks, choose the v2 API, which authenticates with a service account instead of a refresh token. A CI job that still passes `CHROME_REFRESH_TOKEN` is using v1 and fails.
+**Use Chrome Web Store API v2.** [Google shuts v1 down on 30 June 2027](https://developer.chrome.com/docs/webstore/api/migration): publishers registered after 10 December 2026 already cannot use it, and from 6 April 2027 it rejects requests without an `acknowledgeDeprecation` parameter, which `wxt submit` does not send (checked in `publish-browser-extension@6.2.0`). The 15 October 2026 date that `wxt submit init` shows is wrong.
+
+`wxt submit` uses v1 unless `CHROME_API_VERSION=v2` is set, whatever other credentials are present. `wxt submit init` writes it when you choose v2. In `wxt submit`, v2 authenticates with a service account, not `CHROME_REFRESH_TOKEN`.
 
 ```bash
 wxt zip
@@ -188,17 +190,22 @@ jobs:
             --firefox-zip .output/*-firefox.zip \
             --firefox-sources-zip .output/*-sources.zip
         env:
+          CHROME_API_VERSION: v2
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL: ${{ secrets.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL }}
+          CHROME_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY }}
           FIREFOX_EXTENSION_ID: ${{ secrets.FIREFOX_EXTENSION_ID }}
           FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
           FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
 ```
 
-Add one `env` line and one repository secret for every Chrome and Edge variable that `wxt submit init` wrote to `.env.submit`; the Chrome names depend on the API version chosen. WXT needs Node 22 or newer in CI.
+Create a repository secret for each `secrets.*` name. Store the private key with real line breaks, not the `\n` sequences from the JSON key file. To submit to Edge too, add the Edge variables that `wxt submit init` wrote to `.env.submit` and pass `--edge-zip`. WXT needs Node 22 or newer in CI.
 
 ## Before submitting
 
 - Icons at 16, 32, 48 and 128 px in `public/`.
-- Every permission and host permission is used and explained in the listing; unused ones are a common rejection reason.
+- Every permission and host permission is used and explained in the listing; unused ones are a common rejection reason. Most reviews finish within a few days but can take a few weeks; broad host patterns such as `<all_urls>` make them longer.
 - A privacy policy URL when the extension handles user data.
 - Firefox: a `gecko.id` and `data_collection_permissions` in `browser_specific_settings` (see Configuration in `SKILL.md`). `wxt build -b firefox` prints no Firefox warnings.
 - No remotely hosted code and no secrets in the bundle.
