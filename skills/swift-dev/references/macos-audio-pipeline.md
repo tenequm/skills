@@ -2,7 +2,7 @@
 
 Recording system audio plus microphone to disk on macOS: the dual pipeline (SCStream + AVAudioEngine), AVAssetWriter crash safety, PCM buffer conversion and layout traps, AVAudioFile, on-device transcription with SpeechAnalyzer, and the signing/TCC failures that make recordings silent.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: Swift blocks compiled through SIL (`swiftc -emit-sil -target arm64-apple-macos15.0 -swift-version 6`, with and without `-default-isolation MainActor`; SpeechAnalyzer also typechecked against `arm64-apple-ios26.0`); an output-only `AVAudioEngine` was run to confirm the MainActor tap-closure trap; the ObjC wrapper built with `swift build`; the macOS 27 throwing `installTap` run on an `AVAudioPlayerNode` (no mic); APIs read from the macOS 27.0 SDK. 2026-10-13: the `installAudioTap` overlay and `AVReadOnlyAudioPCMBuffer` consumers read from the AVFAudio `.swiftinterface`; the 27 tap block compiled through SIL (macOS 26 and 27 targets, with and without `-default-isolation MainActor`) and the main-actor capture error reproduced; the receiver-API deprecations re-read from `AVAssetWriterInput.h`; `AnalyzerInput(buffer:)` read from the Speech `.swiftinterface`.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: Swift blocks compiled through SIL (`swiftc -emit-sil -target arm64-apple-macos15.0 -swift-version 6`, with and without `-default-isolation MainActor`; SpeechAnalyzer also typechecked against `arm64-apple-ios26.0`); an output-only `AVAudioEngine` was run to confirm the MainActor tap-closure trap; the ObjC wrapper built with `swift build`; the macOS 27 throwing `installTap` run on an `AVAudioPlayerNode` (no mic); APIs read from the macOS 27.0 SDK. 2026-10-13: the `installAudioTap` overlay and `AVReadOnlyAudioPCMBuffer` consumers read from the AVFAudio `.swiftinterface`; the 27 tap block compiled through SIL (macOS 26 and 27 targets, with and without `-default-isolation MainActor`) and the main-actor capture error reproduced; the receiver-API deprecations re-read from `AVAssetWriterInput.h`; `AnalyzerInput(buffer:)` read from the Speech `.swiftinterface`. 2026-12-24: the transcriber picker compiled for iOS 26, and the locale lists read on macOS 27.4 beta.
 
 ## Contents
 - AVAudioEngine mic tap and its traps
@@ -434,7 +434,18 @@ func transcribe(_ buffers: AsyncStream<AVAudioPCMBuffer>) async throws -> String
 
 - macOS/iOS 26 (no `AnalyzerInputConverter`): get the target with `await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])`, convert each buffer with `AVAudioConverter`, wrap with `AnalyzerInput(buffer:)`. Feeding the wrong format fails with `SFSpeechError.Code.unexpectedAudioFormat`.
 - Files: `SpeechAnalyzer(inputAudioFile:modules:finishAfterFile: true)` then iterate `transcriber.results`. macOS 27 adds `AssetInputSequenceProvider` (AVAsset) and `CaptureInputSequenceProvider` (AVCaptureDevice) as ready-made input sources.
-- Check `SpeechTranscriber.isAvailable`; fall back to `DictationTranscriber` on unsupported hardware.
+- **Pick the transcriber by language as well as hardware.** `SpeechTranscriber` and `DictationTranscriber` support different locales (45 and 54 on one Mac running macOS 27.4 beta; Ukrainian, Dutch, Polish and Turkish only in Dictation, most Indian languages only in Speech), so ask at run time:
+  ```swift
+  func transcriber(for locale: Locale) async -> (any SpeechModule)? {
+      if SpeechTranscriber.isAvailable, let match = await SpeechTranscriber.supportedLocale(equivalentTo: locale) {
+          return SpeechTranscriber(locale: match, preset: .transcription)
+      }
+      guard let match = await DictationTranscriber.supportedLocale(equivalentTo: locale) else { return nil }
+      return DictationTranscriber(locale: match, preset: .longDictation)
+  }
+  ```
+  In the iOS 27.2 Simulator `SpeechTranscriber.isAvailable` is `false` (observed), so test that path on a phone or a Mac.
+- A transcriber listens in the one locale you give it. For a bilingual user the first system language can be the wrong one and yields confident nonsense, not an error (observed): let the user choose.
 - The system caps concurrent analyzers (`insufficientResources`); `SpeechAnalyzer.Options(priority:modelRetention:ignoresResourceLimits:)` (27+) lifts the cap at your own risk. Call `prepareToAnalyze(in:)` to preheat models.
 - `AnalyzerInput.buffer` is deprecated in 27 (use `bufferFormat`, `bufferDuration`, `bufferStartTime`).
 - `AnalyzerInput(buffer: CMReadySampleBuffer<CMReadOnlyDataBlockBuffer>)` (27+) takes sample buffers, so SCStream audio can feed the analyzer without the PCM conversion above.

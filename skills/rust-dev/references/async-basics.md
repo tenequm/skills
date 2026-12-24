@@ -207,7 +207,7 @@ let result = tokio::task::spawn_blocking(|| expensive_computation()).await?;
 
 The blocking pool is sized for threads that wait (up to 512 by default), not for CPU work. For many CPU-bound jobs tokio's own docs say "a semaphore or some other synchronization primitive should be used to limit the number of computations executed in parallel" - or hand the work to `rayon`, which is sized to your cores.
 
-**`tokio::task::block_in_place`** runs a blocking section inside the current async task without starving sibling tasks. It **panics on a `current_thread` runtime** - that is the constraint to remember. (Outside any runtime it is simply allowed, and just calls the closure normally, so a helper using it still works in a plain sync test.) It also suspends any other code running concurrently in the same task, e.g. under `join!`. Prefer `spawn_blocking`; reach for `block_in_place` only when the blocking work genuinely cannot move into its own task:
+**`tokio::task::block_in_place`** runs a blocking section inside the current async task without starving sibling tasks. It **panics on a `current_thread` runtime and inside a `LocalSet`** - that is the constraint to remember. (Outside any runtime it is simply allowed, and just calls the closure normally, so a helper using it still works in a plain sync test.) It also suspends any other code running concurrently in the same task, e.g. under `join!`. Prefer `spawn_blocking`; reach for `block_in_place` only when the blocking work genuinely cannot move into its own task:
 ```rust
 tokio::task::block_in_place(|| do_blocking_thing());
 ```
@@ -306,6 +306,30 @@ match timeout(Duration::from_secs(5), slow_op()).await {
 ```
 
 **`abort()` is not a fence.** `JoinHandle::abort` requests cancellation; it does not guarantee it. In tokio's words, "aborting a task does not guarantee that it fails with a cancelled error, since it may complete normally first." So a debounce or cancel-and-replace loop (abort the previous search, start a new one) can still receive the old task's result after the abort. Tag each request with a generation counter and drop any result whose generation is stale.
+
+**A timeout does not reach grandchildren.** A tokio child process keeps running when its `Child` is dropped - it will "continue to execute even after the `Child` handle has been dropped" unless you set `kill_on_drop(true)` - and even `kill()` signals only that one process. Whatever it started (a shell's commands, a test runner's workers) lives on and can hold your pipes open. On Unix, make the child the leader of its own process group and signal the group:
+
+```rust
+let mut child = tokio::process::Command::new("sh")
+    .args(["-c", script])
+    .process_group(0)                          // 0 = new group, led by the child
+    .spawn()?;
+let group = format!("-{}", child.id().expect("not yet waited on")); // negative = whole group
+
+if timeout(Duration::from_secs(30), child.wait()).await.is_err() {
+    for signal in ["-TERM", "-KILL"] {
+        tokio::process::Command::new("kill")
+            .args([signal, "--", &group])
+            .stderr(std::process::Stdio::null())   // the group may already be gone
+            .status()
+            .await?;
+        tokio::time::sleep(Duration::from_secs(2)).await;  // grace period
+    }
+    child.wait().await?;
+}
+```
+
+Send the `-KILL` even if the child itself exits after `-TERM`: something it started may have ignored the signal. The recipe needs the `kill` program, which slim containers often lack (`procps` on Debian).
 
 ### Handle SIGTERM, not just Ctrl-C
 

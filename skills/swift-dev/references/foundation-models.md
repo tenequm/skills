@@ -2,7 +2,7 @@
 
 Apple's language-model framework on iOS, iPadOS, macOS and visionOS: the on-device model, the Private Cloud Compute model, guided generation, tools, image input, dynamic sessions and error handling, plus a pointer to Core AI for bringing your own model.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every block compiled through SIL (`swiftc -emit-sil`, so region-isolation checks ran) for iOS 27 and macOS 27 with and without `-default-isolation MainActor` (the error-handling block also typechecked at an iOS 26 deployment target); a scratch SPM executable on macOS 27.2 with Apple Intelligence enabled ran text, guided, image, tool, dynamic-instruction and profile requests and triggered `contextSizeExceeded`, `concurrentRequests` and a PCC request without the entitlement. 2026-10-13: the `SpotlightSearchTool` block compiled through SIL for iOS and macOS 26 targets; `Evaluations` read from the Xcode 27 framework interface (no example run); `fm` from its man page, not executed; PCC eligibility from Apple's [Private Cloud Compute](https://developer.apple.com/private-cloud-compute/) page. 2026-10-24: the focused `SpotlightSearchTool` block typechecked against the iOS 27.1 and macOS 27.0 SDKs; `contextSize` read from the FoundationModels interface.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every block compiled through SIL (`swiftc -emit-sil`, so region-isolation checks ran) for iOS 27 and macOS 27 with and without `-default-isolation MainActor` (the error-handling block also typechecked at an iOS 26 deployment target); a scratch SPM executable on macOS 27.2 with Apple Intelligence enabled ran text, guided, image, tool, dynamic-instruction and profile requests and triggered `contextSizeExceeded`, `concurrentRequests` and a PCC request without the entitlement. 2026-10-13: the `SpotlightSearchTool` block compiled through SIL for iOS and macOS 26 targets; `Evaluations` read from the Xcode 27 framework interface (no example run); `fm` from its man page, not executed; PCC eligibility from Apple's [Private Cloud Compute](https://developer.apple.com/private-cloud-compute/) page. 2026-10-24: the focused `SpotlightSearchTool` block typechecked against the iOS 27.1 and macOS 27.0 SDKs; `contextSize` read from the FoundationModels interface. 2026-12-24: the locale guidance read from Apple's article.
 
 ## Contents
 - Availability and models
@@ -304,6 +304,8 @@ func makeEditorSession(state: EditorState) -> LanguageModelSession {
 | `decodingFailure` | `GeneratedContent.ParsingError` |
 | `assetsUnavailable` | `SystemLanguageModel.Error.assetsUnavailable` |
 | `concurrentRequests` | `LanguageModelSession.Error.concurrentRequests` |
+
+Do not wait for `unsupportedLanguageOrLocale` to find out about a language: check `SystemLanguageModel.default.supportsLocale()` before the call. It tests the app's current locale (or one you pass), not the language of the prompt, so keep the `catch` for user input. Apple says short unsupported text may not throw, and that guardrails cover only supported languages ([Apple](https://developer.apple.com/documentation/foundationmodels/supporting-languages-and-locales-with-foundation-models)).
 
 New in `LanguageModelError`: `unsupportedCapability`, `unsupportedTranscriptContent`, `timeout`. `LanguageModelSession.Error` adds `transcriptMutationWhileResponding`. With a deployment target below 27, catch both families:
 

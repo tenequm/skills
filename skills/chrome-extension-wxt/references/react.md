@@ -105,7 +105,7 @@ export function useStorageItem<T>(item: WxtStorageItem<T, Record<string, unknown
 const [currentTheme, setTheme] = useStorageItem(theme);
 ```
 
-`item.watch` fires for writes from any context, so the popup, options page and content scripts stay in sync without extra messaging.
+Use the hook with items that have a `fallback`: for others `item.fallback` is `null` until the stored value loads. `item.watch` fires for writes from any context, so the popup, options page and content scripts stay in sync without extra messaging.
 
 ## Content script UI
 
@@ -215,7 +215,7 @@ npm i shadcn class-variance-authority cn lucide-react tw-animate-css
 @import "shadcn/tailwind.css";
 ```
 
-Then paste the `@theme inline` block and the `:root` / `.dark` colour variables from [shadcn's manual installation page](https://ui.shadcn.com/docs/installation/manual) into the same file. In a content-script UI, change `:root {` to `:root, :host {` so the variables apply inside the shadow root.
+Then paste the `@theme inline` block and the `:root` / `.dark` colour variables from [shadcn's manual installation page](https://ui.shadcn.com/docs/installation/manual) into the same file. The variables also apply inside a content-script UI, because WXT rewrites `:root` to `:host` there.
 
 ```ts
 // lib/utils.ts

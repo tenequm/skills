@@ -36,7 +36,7 @@ Suppress command echoing with `@`:
 # Simple assignment
 version := "1.0.0"
 
-# Backtick (evaluated at parse time)
+# Backtick (runs whenever any recipe runs; `set lazy` skips unused ones)
 git_hash := `git rev-parse --short HEAD`
 
 # Environment variable with default
@@ -63,12 +63,21 @@ backup +FILES:
     scp {{FILES}} server:
 
 # Variadic (zero or more)
-commit MESSAGE *FLAGS:
-    git commit {{FLAGS}} -m "{{MESSAGE}}"
+commit $MESSAGE *FLAGS:
+    git commit {{FLAGS}} -m "$MESSAGE"
 
 # Exported as env var
 serve $PORT="8000":
     python -m http.server $PORT
+```
+
+`{{ARG}}` is pasted into the shell line before the shell parses it, so quotes are lost and `$(...)`
+runs. For free text, export the parameter (`$MESSAGE` above). For a variadic one, use:
+
+```just
+[positional-arguments]
+test *ARGS:
+    uv run pytest "$@"   # just test -k "a or b" now works
 ```
 
 ## Dependencies
@@ -85,11 +94,17 @@ test: build
 deploy: build && notify cleanup
     @echo "Deploying..."
 
-# With arguments
-default: (test "unit")
+notify:
+    @echo "Notifying..."
 
-test suite:
-    @echo "Running {{suite}} tests"
+cleanup:
+    @echo "Cleaning up..."
+
+# With arguments
+default: (suite "unit")
+
+suite name:
+    @echo "Running {{name}} tests"
 ```
 
 ## Settings
@@ -141,7 +156,7 @@ _helper:
 
 # Documentation override
 [doc("Run type checking and linting")]
-check:
+lint:
     uv run ty check
     uv run ruff check
     uv run ruff format --check
@@ -216,8 +231,9 @@ check:
 
 # Run tests
 [group('testing')]
+[positional-arguments]
 test *ARGS:
-    uv run pytest {{ARGS}}
+    uv run pytest "$@"
 
 # Run tests with coverage
 [group('testing')]
@@ -227,7 +243,7 @@ test-cov:
 # Auto-fix and format
 [group('quality')]
 fix:
-    uv run ruff check --fix
+    uv run ruff check --fix --exit-zero
     uv run ruff format
 
 # Install all dependencies and git hooks
@@ -250,7 +266,7 @@ build:
 # Clean build artifacts
 [group('dev')]
 clean:
-    rm -rf dist/ build/ .pytest_cache/ .ruff_cache/ htmlcov/
+    rm -rf dist/ build/ .pytest_cache/ .ruff_cache/ .coverage htmlcov/
     find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 
 # Open Python REPL

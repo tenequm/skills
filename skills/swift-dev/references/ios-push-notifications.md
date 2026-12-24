@@ -2,7 +2,7 @@
 
 Remote notifications for an iOS app built from the command line: the `aps-environment` entitlement and tokens, APNs auth keys, the Notification Service Extension, communication notifications, and what the Simulator does and does not prove.
 
-Verified on Xcode 27.2 (iOS 27.2 SDK and Simulator runtime), 2026-11-17 to 2026-11-19: `simctl help push`; the service-extension snippet compiled with `swiftc -emit-sil` in Swift 6 mode and the `async` override error reproduced against the 27.2 Simulator SDK; tokens, the extension, communication notifications, the key-environment error and the `dasd` hang observed in an XcodeGen iOS app pushed through `api.sandbox.push.apple.com` and through `simctl push` in an iOS 27.2 Simulator.
+Verified on Xcode 27.2 (iOS 27.2 SDK and Simulator runtime), 2026-11-17 to 2026-11-19: `simctl help push`; the service-extension snippet compiled with `swiftc -emit-sil` in Swift 6 mode and the `async` override error reproduced against the 27.2 Simulator SDK; tokens, the extension, communication notifications, the key-environment error and the `dasd` hang observed in an XcodeGen iOS app pushed through `api.sandbox.push.apple.com` and through `simctl push` in an iOS 27.2 Simulator. 2026-12-24 (Xcode 27.3): the extension recompiled with and without MainActor default isolation, and the missing `async` override re-checked.
 
 ## Contents
 - Entitlement and device tokens
@@ -38,15 +38,16 @@ targets:
 
 - An APNs `.p8` is a different key from the App Store Connect API key. It is created only in the developer portal (Certificates, Identifiers & Profiles > Keys) by the Account Holder or an Admin, downloads once, and the App Store Connect API has no resource for it.
 - A key limited to one environment, sent to the other host, answers 403 `BadEnvironmentKeyInToken` (observed both ways round; some docs spell it `BadEnvironmentKeyIdInToken`). Match the key's environment to the build: sandbox for Debug and Simulator, production for TestFlight.
+- A token belongs to one app: a push whose `apns-topic` is another bundle ID is rejected with `DeviceTokenNotForTopic`. With a beta app beside the release app, store the bundle ID next to each token and send to that topic; a server that prunes tokens on this error otherwise deletes good ones.
 
 ## Notification Service Extension
 
-The extension runs only for an alert push with `"mutable-content": 1` in `aps`. On the iOS 27.2 SDK it has no `async` override: `override func didReceive(_ request: UNNotificationRequest) async -> UNNotificationContent` fails with `method does not override any method from its superclass`. Implement the callback form and call the handler exactly once:
+The extension runs only for an alert push with `"mutable-content": 1` in `aps`. On the iOS 27.3 SDK it still has no `async` override: `override func didReceive(_ request: UNNotificationRequest) async -> UNNotificationContent` fails with `method does not override any method from its superclass`. Implement the callback form and call the handler exactly once:
 
 ```swift
 import UserNotifications
 
-final class NotificationService: UNNotificationServiceExtension {
+nonisolated final class NotificationService: UNNotificationServiceExtension {
     private var contentHandler: ((UNNotificationContent) -> Void)?
     private var bestAttempt: UNMutableNotificationContent?
 
@@ -72,6 +73,7 @@ final class NotificationService: UNNotificationServiceExtension {
 }
 ```
 
+- `nonisolated` matters in a target with MainActor default isolation: without it both overrides fail with `different actor isolation from nonisolated overridden declaration`.
 - The extension target is `type: app-extension` in XcodeGen with its own bundle ID (`$(APP_BUNDLE_ID).NotificationService`) and its own provisioning profile.
 - Its build logs `Metadata extraction skipped, no AppIntents.framework dependency found`; that is harmless.
 

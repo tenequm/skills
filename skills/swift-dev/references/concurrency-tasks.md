@@ -2,7 +2,7 @@
 
 Creating and structuring tasks (`Task`, `async let`, task groups), cancellation including Swift 6.4 cancellation shields and `async` `defer`, timeouts, `AsyncStream`, observing `@Observable` state (`Observations`, advanced observation tracking), typed notifications, continuations including the noncopyable `Continuation`, and clocks.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every Swift block compiled with `swiftc -emit-sil` in Swift 6 mode for iOS and macOS (with and without default MainActor isolation, at the minimum OS stated next to each API); the timeout helper, `AsyncStream` bridge, cancellation shield, `Continuation` and observation-tracking examples were also run on macOS 27.2. 2026-10-13: `Task.immediateDetached` and the synchronous shield read from the 27.0 `_Concurrency` interface; Instruments additions from the [Xcode 27 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes).
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every Swift block compiled with `swiftc -emit-sil` in Swift 6 mode for iOS and macOS (with and without default MainActor isolation, at the minimum OS stated next to each API); the timeout helper, `AsyncStream` bridge, cancellation shield, `Continuation` and observation-tracking examples were also run on macOS 27.2. 2026-10-13: `Task.immediateDetached` and the synchronous shield read from the 27.0 `_Concurrency` interface; Instruments additions from the [Xcode 27 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes). 2026-12-24 (Xcode 27.3): the cancellation-shield symbols inspected with `nm` in a binary targeting macOS 15.
 
 ## Contents
 - Task kinds
@@ -146,6 +146,7 @@ Cancellation is final and propagates to every child task. That breaks cleanup: a
 
 - `async` calls in `defer` (SE-0493, any OS): `defer { await close() }` is allowed in async contexts and is awaited on every exit path.
 - `withTaskCancellationShield { }` (SE-0504, iOS 27+ / macOS 27+): inside it `Task.isCancelled` is `false`, `Task.checkCancellation()` does not throw, new child tasks and task groups are not cancelled, and cancellation handlers registered inside do not fire. It hides cancellation; it does not undo it. `Task.hasActiveCancellationShield` reports whether one is active; the instance `task.isCancelled` on a handle still reports the real state. A synchronous overload (`withTaskCancellationShield { try Task.checkCancellation() }`, same OS floor) shields non-async code that checks the flag.
+- **Do not put the shield behind `#available` in a target that deploys below iOS 27 / macOS 27.** The compiler links `swift_task_cancellationShieldPush`/`Pop` strongly, so dyld kills the app at launch on the older OS, before the check can run ([swift#93579](https://github.com/swiftlang/swift/issues/93579)). The issue is closed and its fix is in the open-source 6.4.4 tag, but Xcode 27.3's compiler still emits the strong reference: `nm -m MyApp | grep cancellationShield` prints `external`, not `weak external` (checked; the crash is the reporter's). Use the unstructured task below instead.
 
 ```swift
 actor Recorder {

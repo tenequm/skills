@@ -1,10 +1,10 @@
-# ty Reference (Beta)
+# ty Reference (1.x)
 
 Astral's Python type checker - extremely fast, written in Rust.
 
-**GitHub**: https://github.com/astral-sh/ty | **Status**: Beta (0.0.x; current line 0.0.79)
+**GitHub**: https://github.com/astral-sh/ty | **Status**: stable since 1.0.0 (2026-12-01); current line 1.5.x
 
-> **Heads up**: ty is still pre-1.0 and each minor bump can change inference. Notable: 0.0.31 introduced `--fix`; 0.0.33 prefers declared annotation over inferred RHS when assignable, removing many `cast(...)` workarounds; **0.0.52 made `error-on-warning` the default**, so warnings now fail your build; 0.0.57 onward added a dedicated Pydantic support track; 0.0.67 removed the deprecated `src.root` in favour of `environment.root`. Pin a concrete version in `[dependency-groups]` rather than tracking `@latest`.
+> **Heads up**: patch releases only fix bugs, but minor releases may report new type errors, and they come often (1.0.0 to 1.5.0 took 16 days). Let `uv.lock` hold the version and review a ty bump as its own change. Coming from 0.0.x: `error-on-warning` has been on by default since 0.0.52, and several rules were renamed. An old rule name in config still works but raises a `renamed-rule` warning, which fails the build, and `--fix` does not rewrite the config. Common ones: `empty-body` -> `invalid-implicit-return-in-function-with-stub-body`, `unresolved-import` -> `import-not-found`, `unresolved-attribute` -> `missing-attribute`, `invalid-return-type` -> `invalid-explicit-return`. `ty explain rule <name>` shows any rule's default level.
 
 ## Installation
 
@@ -16,8 +16,8 @@ uv run ty check
 # Quick run without installing
 uvx ty check
 
-# Global install - pin a version; ty is beta and inference moves between minors
-uv tool install ty@0.0.79
+# Global install
+uv tool install ty@1.5.0
 
 # Homebrew
 brew install ty
@@ -41,8 +41,8 @@ All config goes in `[tool.ty.*]` sections. Alternatively, use a standalone `ty.t
 
 ```toml
 [tool.ty.environment]
-# Python version (default: inferred from requires-python minimum, fallback 3.14)
-python-version = "3.13"
+# Python version (default: requires-python minimum, else the environment's version, else 3.15)
+python-version = "3.14"
 
 # Target platform: win32, darwin, linux, android, ios, all
 python-platform = "linux"
@@ -83,29 +83,30 @@ respect-ignore-files = true
 
 ```toml
 [tool.ty.rules]
-# Set all rules to a severity
-all = "error"               # or "warn" or "ignore"
-
-# Individual rule overrides
+# These are off by default; turn them on one at a time
 possibly-unresolved-reference = "warn"
-division-by-zero = "ignore"
-unused-ignore-comment = "warn"
 possibly-missing-attribute = "error"
 possibly-missing-import = "error"
-empty-body = "error"
+
+# ty's suggested stricter set
+missing-type-argument = "error"
+unsound-return = "error"
+dynamic-function-decorator-return = "error"
+
+# `all = "error"` sets every rule, but ty's docs advise against it
 ```
 
 ### Analysis Settings
 
 ```toml
 [tool.ty.analysis]
-# Suppress unresolved-import for specific modules
+# Suppress import-not-found for specific modules
 allowed-unresolved-imports = ["test.**", "!test.foo"]
 
-# Replace a module's types with `Any` - the targeted fix for a heavy-typing
-# dependency that produces false positives, instead of swapping type checker.
+# Replace a module's types with `Any` - the targeted fix for one dependency that
+# produces false positives. You lose all checking of that module's API.
 # Import diagnostics are unconditionally suppressed for matching modules.
-replace-imports-with-any = ["sqlalchemy.**"]
+replace-imports-with-any = ["noisy_lib.**"]
 
 # Whether to respect `type: ignore` comments (default: true)
 # Set false to only use `ty: ignore` comments
@@ -116,7 +117,7 @@ respect-type-ignore-comments = true
 
 ```toml
 [tool.ty.terminal]
-# Output format: full, concise, github, gitlab, junit
+# Output format: full, concise, github, gitlab, junit, sarif
 output-format = "full"
 
 # Exit code 1 on warnings. NOTE: the default is `true` since 0.0.52 -
@@ -131,8 +132,8 @@ error-on-warning = false
 include = ["tests/**", "**/test_*.py"]
 
 [tool.ty.overrides.rules]
-possibly-unresolved-reference = "warn"
-empty-body = "ignore"
+possibly-unresolved-reference = "ignore"
+invalid-implicit-return-in-function-with-stub-body = "ignore"
 
 [[tool.ty.overrides]]
 include = ["generated/**"]
@@ -168,8 +169,9 @@ ty check [OPTIONS] [PATH]...
 --project <dir>             # Project directory
 
 # Output
---output-format <fmt>       # full, concise, github, gitlab, junit
---error-on-warning          # Exit 1 on warnings
+--output-format <fmt>       # full, concise, github, gitlab, junit, sarif
+--error-on-warning          # Exit 1 on warnings (already the default)
+--exit-zero-on-warning      # Fail on errors only
 --exit-zero                 # Always exit 0
 -q / -v                     # Quiet / verbose
 
@@ -188,10 +190,15 @@ x: int = "hello"  # ty: ignore[invalid-assignment]
 # Suppress all ty diagnostics on a line
 x: int = "hello"  # ty: ignore
 
-# mypy-compatible (respected by default)
-x: int = "hello"  # type: ignore[assignment]
+# Bare form is respected by default
 x: int = "hello"  # type: ignore
+
+# A mypy code alone does NOT silence ty; add a `ty:` code beside it
+x: int = "hello"  # type: ignore[assignment, ty:invalid-assignment]
 ```
+
+Moving from mypy, `ty check --add-ignore` writes a `ty: ignore[...]` for everything still reported.
+ty's docs have a [mypy and pyright rule map](https://docs.astral.sh/ty/coming-from-mypy-or-pyright/).
 
 To disable `type: ignore` support:
 ```toml
@@ -201,13 +208,13 @@ respect-type-ignore-comments = false
 
 ## Integration with uv
 
-Always run ty through uv to ensure proper environment discovery:
+Run ty through uv, so you get the version in `uv.lock` and a synced environment:
 
 ```bash
 uv run ty check
 ```
 
-`uv run` sets the `VIRTUAL_ENV` environment variable, which ty uses to find installed packages. Without it, ty may not resolve your project's dependencies.
+ty finds installed packages through `VIRTUAL_ENV`, which `uv run` sets, or a `.venv` in the project root.
 
 ### Update ty
 
@@ -233,11 +240,13 @@ def process(obj: Serializable):
 
 ### Gradual Types
 
-For untyped code, ty uses `Unknown` instead of `Any` to avoid false positives:
+For unannotated attributes, ty adds `Unknown` to the inferred type to avoid false positives:
 
 ```python
-max_retries = None       # ty infers: Unknown | None (not just None)
-max_retries = 3          # no error - Unknown allows this
+class Message:
+    data = None          # ty infers: None | Unknown
+
+Message().data = "hi"    # no error - Unknown allows this
 ```
 
 ### Redeclarations
@@ -245,6 +254,8 @@ max_retries = 3          # no error - Unknown allows this
 ty allows reusing a symbol with a different type:
 
 ```python
+from pathlib import Path
+
 def split_paths(paths: str) -> list[Path]:
     paths: list[str] = paths.split(":")  # ty allows this
     return [Path(p) for p in paths]
@@ -252,24 +263,23 @@ def split_paths(paths: str) -> list[Path]:
 
 ## Known Limitations
 
-1. **Beta status** - expect bugs and missing features. Version 0.0.x, targeting stable in 2026.
-2. **Incomplete typing spec** - long tail of Python typing features still being added.
-3. **Third-party libraries** - Django and SQLAlchemy support is not yet complete. Pydantic has had a dedicated support track since 0.0.57 (constructors, `model_config`, `BaseSettings`, `RootModel`, strict vs lax) and is no longer the usual culprit. For a dependency that still misbehaves, silence just that one with `[tool.ty.analysis] replace-imports-with-any = ["sqlalchemy.**"]`.
+1. **Minor releases can add errors** - see the heads-up above.
+2. **Unannotated functions return `Unknown`** by default. `[tool.ty.analysis] return-type-inference = "always"` infers the return type instead.
+3. **Third-party libraries** - Pydantic v2, attrs and Django have built-in support. Django needs `django-stubs>=6.1.3` installed; without it, model fields keep their field types. SQLAlchemy has no built-in support: 2.x `Mapped[...]` models check through SQLAlchemy's own annotations, while legacy `Column(...)` attributes give false positives.
 4. **No plugin system** - unlike mypy, no plugin API for custom type inference.
-5. **Some rules off by default** - `possibly-unresolved-reference`, `possibly-missing-import`, `division-by-zero` produce false positives.
+5. **Some rules off by default** - `possibly-unresolved-reference`, `possibly-missing-attribute`, `possibly-missing-import`, `division-by-zero`.
 
 ## Recommended Setup
 
 ```toml
 # Minimal, practical config
 [tool.ty.environment]
-python-version = "3.13"
+python-version = "3.14"
 
 [tool.ty.src]
-include = ["src"]
+include = ["src", "tests"]   # with only "src", type errors in tests pass
 
 # Keep default rules - they catch real issues without noise
-# Add stricter rules incrementally as ty matures
 ```
 
 For the Justfile:

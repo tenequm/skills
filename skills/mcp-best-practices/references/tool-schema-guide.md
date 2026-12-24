@@ -15,7 +15,7 @@ Complete Zod-to-JSON-Schema conversion rules, known breakage, outputSchema, and 
 
 ## Zod Schema Conversion
 
-### v1 Path (current stable)
+### v1 Path (legacy line)
 
 The SDK's `normalizeObjectSchema()` gates Zod schemas through `toJsonSchemaCompat()`. Only `z.object()` shapes pass through correctly.
 
@@ -27,16 +27,20 @@ Key constraint: The MCP protocol requires `Tool.inputSchema` to have `type: "obj
 
 v2 uses Standard Schema interfaces (`StandardSchemaWithJSON`). The conversion delegates to the schema library's native `toJSONSchema()`. Zod v4's native `z.toJSONSchema()` produces correct JSON Schema 2020-12 output.
 
-The `type: "object"` top-level requirement still applies, but v2's converter handles the union case rather than silently emptying it: Zod's discriminated unions "emit `{oneOf: [...]}` without a top-level `type`, so for `io: 'input'` this function defaults `type` to `\"object\"` when absent and throws on an explicit non-object `type`". A `z.string()` at the top level is a hard error, not a silent empty schema.
+The `type: "object"` top-level requirement still applies, but v2's converter handles the union case rather than silently emptying it: Zod's discriminated unions "emit `{oneOf: [...]}` without a top-level `type`, so for `io: 'input'` this function defaults `type` to `\"object\"` when absent and throws on an explicit non-object `type`". A `z.string()` at the top level is a hard error, not a silent empty schema - but it surfaces late: registration succeeds and the **whole `tools/list`** then fails with `-32603`. A raw shape (`{ query: z.string() }`) still works through a deprecated overload that wraps it; write `z.object()`.
 
-**Zod version guardrails in v2** - both surface at registration, not at call time:
+**Zod version guardrails in v2** - schemas convert lazily since 2.3.0, so with a whole schema both surface at the first `tools/list`, not at registration (a raw shape with Zod 3 fields still throws in `registerTool`). Call `tools/list` in a test:
 
 - A Zod 3 schema is a hard error: *"Schema appears to be from zod 3, which the SDK cannot convert to JSON Schema. Upgrade to zod >=4.2.0, or wrap your JSON Schema with fromJsonSchema()."*
 - Below zod 4.2.0 you get a warning and a slower path: *"[mcp-sdk] Your zod version does not implement `~standard.jsonSchema` (added in zod 4.2.0). Falling back to z.toJSONSchema()."*
 
 **Raw JSON Schema in v2**: use the exported `fromJsonSchema()` wrapper - `fromJsonSchema<T>(schema, validator?): StandardSchemaWithJSON<T, T>`. This is v2's answer to the v1 registration throw (#1596), and it is how you use TypeBox or a hand-written schema.
 
-Since 2.0.0 the default validator also honors **declared draft-07 and 2019-09 dialects**, so `zod-to-json-schema` output (stamped draft-07 by default) validates instead of being rejected. Schemas with no `$schema` are still treated as 2020-12.
+Since 2.0.0 the default validator also honors **declared draft-07 and 2019-09 dialects**, so `zod-to-json-schema` output (stamped draft-07 by default) validates instead of being rejected. Schemas with no `$schema` are still treated as 2020-12. Since 2.4.0 a `$id` or `$ref` that reads as an invalid URI scheme (`my_tool:output`) no longer compiles; `my_tool_output` is fine.
+
+### What Claude Code Does to Your Input Schema
+
+[Claude Code](https://code.claude.com/docs/en/mcp#tools-with-invalid-input-schemas) checks each tool against the API's rules. It **excludes** a tool whose top-level property names are not 1-64 characters of `A-Za-z0-9_.-`, or whose schema is not valid 2020-12 (a schema that declares another dialect skips that second check); the server's other tools stay. A root-level `anyOf`/`oneOf`/`allOf` is flattened into one object with the branch rules moved into the description, so keep validating the combination in the handler. A full tool name (`mcp__<server>__<tool>`) over 128 characters is left out too.
 
 ## What Works
 
@@ -104,11 +108,11 @@ z.object({
 
 ## What Breaks
 
-### z.union() and z.discriminatedUnion() - Silently Dropped ([#1643](https://github.com/modelcontextprotocol/typescript-sdk/issues/1643))
+### Top-Level z.union() and z.discriminatedUnion() - Silently Dropped on v1 ([#1643](https://github.com/modelcontextprotocol/typescript-sdk/issues/1643))
 
-**Severity**: High. The schema silently becomes `{ type: "object", properties: {} }` - the tool accepts any input.
+**Severity**: High. The schema silently becomes `{ type: "object", properties: {} }` - agents see a tool without arguments. A union *inside* a field converts correctly on both lines.
 
-**Fix status**: Resolved in the v2 line ([PR #1796](https://github.com/modelcontextprotocol/typescript-sdk/pull/1796), merged 2026-03-30). The v1.x backport ([PR #2017](https://github.com/modelcontextprotocol/typescript-sdk/pull/2017)) is **still open**, so the bug is present on every released v1 - **including v1.30.0**, which still routes tool schemas through `normalizeObjectSchema()`. The flat-object workaround below remains required on v1; migrating to v2 is the real fix.
+**Fix status**: Resolved in the v2 line ([PR #1796](https://github.com/modelcontextprotocol/typescript-sdk/pull/1796), merged 2026-03-30). The v1.x backport ([PR #2017](https://github.com/modelcontextprotocol/typescript-sdk/pull/2017)) was closed unmerged on 2026-11-23, so the bug is present on every released v1, 1.32.3 included. The flat-object workaround below remains required on v1; migrating to v2 is the real fix. Even there a flat object is the most portable shape, because clients may flatten a root union themselves.
 
 ```typescript
 // BROKEN: Produces empty schema in v1
@@ -125,17 +129,15 @@ z.object({
 })
 ```
 
-### z.transform() - Stripped During Conversion ([#702](https://github.com/modelcontextprotocol/typescript-sdk/issues/702))
+### z.transform() - Not Visible in the Schema ([#702](https://github.com/modelcontextprotocol/typescript-sdk/issues/702))
 
-JSON Schema cannot represent runtime transformations. The transform is silently removed.
+JSON Schema cannot represent a runtime transformation, so clients see only the *input* side. Inside a field that is harmless: the published schema is the pre-transform type and the handler receives the transformed value (verified on 1.32.3 and 2.6.0). A **top-level** `.transform()` publishes an empty schema on v1 ([#2145](https://github.com/modelcontextprotocol/typescript-sdk/issues/2145)), so keep it inside a field:
 
 ```typescript
-// BROKEN: Transform lost - union resolves incorrectly
-z.union([z.array(z.string()), z.string()])
-  .transform((val) => Array.isArray(val) ? val : [val])
-
-// FIX: Accept the final type directly
-z.array(z.string()).describe("List of values")
+// Published as anyOf [string[], string]; the handler always gets string[]
+z.object({
+  ids: z.union([z.array(z.string()), z.string()]).transform((v) => (Array.isArray(v) ? v : [v])),
+})
 ```
 
 ### Plain JSON Schema Objects - Silent Drop Before v1.28 ([#1596](https://github.com/modelcontextprotocol/typescript-sdk/issues/1596))
@@ -159,28 +161,19 @@ server.tool("my-tool", "desc", {
 
 A related v1 trap that does *not* throw: passing raw JSON Schema `properties` to `McpServer.tool()` on an older v1 makes **every argument arrive as `undefined`** at the handler rather than erroring - the SDK tries to validate incoming args against the raw JSON objects, fails, and hands you nothing. For pass-through proxies that must forward schemas verbatim, use the lower-level `Server` class with raw request handlers instead of `McpServer`.
 
-### A Raw Shape Skips refine/superRefine/transform ([#2705](https://github.com/modelcontextprotocol/typescript-sdk/issues/2705))
+### `.shape` Loses refine/superRefine ([#2705](https://github.com/modelcontextprotocol/typescript-sdk/issues/2705))
 
-**Severity: High, and fail-open.** Passing a raw shape where a `z.object()` is expected validates against the shape only:
-
-> `registerTool(name, { inputSchema: <zod object> })` validates against the **raw shape only**; `refine` / `superRefine` / `transform` constraints never run. A payload rejected by `schema.safeParse` passes the server gate - a fail-open validation gap for tools whose security-critical constraints are expressed via refine/superRefine.
-
-Cross-field rules (`.refine(d => d.start < d.end)`), conditional requirements, and custom `superRefine` issues are exactly where authorization and safety logic tends to live, so this is not a cosmetic gap.
+Object-level rules live on the `z.object()`, not in its shape. Pass the whole schema and they are enforced before your handler runs, on v1 and v2; pass `schema.shape` (or spread it into a raw shape) and they are gone, which fails **open**:
 
 ```typescript
-// RISKY: the refine never runs at the server boundary
-const schema = z.object({ start: z.string(), end: z.string() })
+const range = z.object({ start: z.string(), end: z.string() })
   .refine((d) => d.start < d.end, "start must precede end");
 
-// FIX: re-validate inside the handler for anything security-critical
-async ({ start, end }) => {
-  const parsed = schema.safeParse({ start, end });
-  if (!parsed.success) {
-    return { isError: true, content: [{ type: "text", text: parsed.error.issues[0].message }] };
-  }
-  // ...
-}
+server.registerTool("report", { inputSchema: range }, handler);        // enforced: isError result
+server.registerTool("report", { inputSchema: range.shape }, handler);  // RISKY: the rule never runs
 ```
+
+The published JSON Schema cannot express the rule either way, so state it in a description.
 
 ### zod 3 -> 4 Silently Drops `additionalProperties: false` ([#2636](https://github.com/modelcontextprotocol/typescript-sdk/issues/2636))
 
@@ -188,7 +181,7 @@ Upgrading Zod under an unchanged SDK changes what your server publishes:
 
 > We upgraded zod from v3 to v4. After the upgrade, all input schemas are missing `additionalProperties: false` in the `tools/list` response.
 
-Nothing errors; your strict input schemas quietly become open ones, and the LLM can start passing unmodeled arguments. **Assert on the published `tools/list` JSON, not on the Zod source** - a Zod-level test cannot see this. Open as of `sdk@1.30.0`; reproduced against zod 3.25.76 (emits it) versus zod 4.5.4 (does not).
+Nothing errors; your strict input schemas quietly become open ones, and the LLM can start passing unmodeled arguments. **Assert on the published `tools/list` JSON, not on the Zod source** - a Zod-level test cannot see this. Still open; on 1.32.3 and 2.6.0 a plain `z.object()` input publishes no `additionalProperties`. `z.object({...}).strict()` publishes `false` and also rejects extra keys.
 
 ### z.passthrough() - Allows Arbitrary Properties
 
@@ -245,9 +238,9 @@ server.registerTool("get_weather", {
 }, async ({ city }) => {
   const weather = await fetchWeather(city);
   return {
-    // structuredContent and content MUST carry identical bytes. Several clients
-    // (Claude Code, Codex CLI, VS Code Copilot, Goose) drop the text block when
-    // structuredContent is present, so a divergent text payload silently vanishes.
+    // Carry identical data in both: Claude Code and Codex CLI forward only structuredContent,
+    // Goose and Gemini CLI only content. On server >= 2.5.0 you may omit `content` and the SDK
+    // writes this block for you; `content: []` opts out and leaves content-only clients with nothing.
     structuredContent: weather,
     content: [{ type: "text", text: JSON.stringify(weather) }],
   };
@@ -260,12 +253,12 @@ server.registerTool("get_weather", {
 - Client SHOULD validate `structuredContent` against the schema
 - Server SHOULD also include serialized JSON in `content` for backward compatibility
 - "Soft contracts" - tools SHOULD produce schema-compliant outputs but the spec acknowledges AI-generated outputs may vary
-- **No precedence rule.** The spec never defines which field a client prefers when both `content` and `structuredContent` are present - left client-defined, which is why clients diverge. The clarification SEPs (1624, 2200) were both closed unmerged; the live track is the roadmap's tool-result-shape redesign (see SKILL.md "Tool Result Delivery: content vs structuredContent" for the empirical Claude Code 2.1.165 matrix, the cross-client table, and the maintainer confirmation). VS Code's maintainers frame `structuredContent` as PTC-only and not model-facing ([microsoft/vscode#290063](https://github.com/microsoft/vscode/issues/290063)); other clients disagree, so a portable server cannot rely on it either way.
+- **No precedence rule.** The spec never defines which field a client prefers when both `content` and `structuredContent` are present - left client-defined, which is why clients diverge. The clarification SEPs (1624, 2200) were both closed unmerged; the live track is the roadmap's tool-result-shape redesign (see SKILL.md "Tool Result Delivery: content vs structuredContent" for the measured Claude Code matrix and the cross-client table). VS Code's maintainers frame `structuredContent` as PTC-only and not model-facing ([microsoft/vscode#290063](https://github.com/microsoft/vscode/issues/290063)); other clients disagree, so a portable server cannot rely on it either way.
 
 ### Token Reality (not a free channel)
 
 - Clients know output shape ahead of time - better context window management.
-- **But `structuredContent` is NOT a separate, cheaper channel to the model.** On shadowing clients (Claude Code, Codex CLI, VS Code Copilot, Goose) it is stringified into the model's `tool_result` content slot at the same token cost as the equivalent JSON-as-text, and the `content` text block is dropped. "Programmatic processing without LLM parsing" only holds for clients/flows (PTC, code-mode) that consume `structuredContent` outside the model context - not the default model-facing path.
+- **But `structuredContent` is NOT a separate, cheaper channel to the model.** On shadowing clients (Claude Code, Codex CLI) it is stringified into the model's `tool_result` content slot at the same token cost as the equivalent JSON-as-text, and the `content` text block is dropped. "Programmatic processing without LLM parsing" only holds for clients/flows (PTC, code-mode) that consume `structuredContent` outside the model context - not the default model-facing path.
 - Client-side field projection (showing only relevant fields to the LLM) is a client capability, not guaranteed by emitting `outputSchema`. Curate response size on the server; don't assume the client trims it.
 
 ### AJV Strict-Mode Rejects Unstripped Extras (high-impact gotcha)
@@ -325,7 +318,9 @@ return { ...result, _meta: { ...result._meta, "my/annotation": value } };
 
 This exact bug shipped in a published payment-wrapper package. Reconstruction is a silent data-loss bug that only shows up for tools using the fields you forgot - and it breaks again every time the spec adds a result field.
 
-**Testing note**: the MCP Inspector is not ground truth for result and schema fields. It omits `outputSchema` in its display and does not surface `structuredContent` (it doesn't advertise the capability). Verify with a raw JSON-RPC `tools/list` / `tools/call` before concluding a field is missing.
+**Testing note**: the Inspector (2.x web client) shows `structuredContent` and warns when it does not match `outputSchema`. To check the exact published JSON, still read a raw `tools/list` / `tools/call` response.
+
+**Compile-time check** (server >= 2.5.0): type the handler as `ToolCallback<typeof inputSchema, typeof outputSchema>` and TypeScript requires matching `structuredContent` in every successful result.
 
 ## Non-Text Content Types
 
@@ -355,7 +350,7 @@ Don't inline full-resolution base64 by default - it blows client result caps (se
 ## Other Tool-Definition Fields
 
 - **`icons`** ([SEP-973](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)): tools, resources, prompts, and implementations can carry `icons: [{ src, mimeType, sizes }]` for client UI display.
-- **`listChanged` capability + `notifications/tools/list_changed`**: declare `tools: { listChanged: true }` and emit the notification when the tool set changes at runtime - required plumbing if you adopt the dynamic tool loading strategy from SKILL.md "Token Bloat Mitigation". On 2026-07-28 the client opts into delivery via the `subscriptions/listen` filter.
+- **`listChanged` capability + `notifications/tools/list_changed`**: `McpServer` declares `tools: { listChanged: true }` and notifies by itself when you register, update or remove a tool on a live connection. On 2026-07-28 the client opts into delivery via the `subscriptions/listen` filter, and behind `createMcpHandler` you publish with `handler.notify.toolsChanged()` - see `transport-patterns.md`.
 - **`execution.taskSupport`** (**2025-11-25 only**): per-tool negotiation of task-augmented execution - `"forbidden"` (default), `"optional"`, `"required"`. **Removed in 2026-07-28** along with core tasks; the field is absent from that revision's schema. Tasks now live in the `io.modelcontextprotocol/tasks` extension.
 
 ## Tool Design Patterns
@@ -366,13 +361,15 @@ Bundle multi-step operations into single tools. This reduces round-trips and tok
 
 ```typescript
 // DON'T: Three separate tools requiring LLM orchestration
-server.tool("get_user", ...);
-server.tool("list_orders", ...);
-server.tool("get_shipping_status", ...);
+server.registerTool("get_user", ...);
+server.registerTool("list_orders", ...);
+server.registerTool("get_shipping_status", ...);
 
 // DO: One outcome-oriented tool
-server.tool("track_order", "Track order status by customer email",
-  { email: z.string().email().describe("Customer email") },
+server.registerTool("track_order", {
+    description: "Track order status by customer email",
+    inputSchema: z.object({ email: z.email().describe("Customer email") }),
+  },
   async ({ email }) => {
     const user = await getUser(email);
     const orders = await listOrders(user.id);
@@ -461,21 +458,22 @@ Let the *server* stop early rather than letting the client cut the tail off:
 
 ### No-Parameter Tools
 
-Use explicit empty schema - not `undefined` or omission:
+Publish an explicit closed schema (the spec's recommendation), so clients know extra arguments are wrong:
 
 ```typescript
-// Spec recommendation (2025-11-25)
-server.tool("list_models", "List available models", {
-  type: "object" as const,
-  additionalProperties: false,
+server.registerTool("list_models", {
+  description: "List available models",
+  inputSchema: z.object({}).strict(),   // { type: "object", properties: {}, additionalProperties: false }
 }, handler);
 ```
+
+Do not write that as raw JSON Schema: `registerTool` throws, and v1's `server.tool()` silently takes the object for *annotations* and publishes an open schema. On v2, `fromJsonSchema({ type: "object", additionalProperties: false })` also works.
 
 ### Spec Security Duties for Tool Servers
 
 The 2026-07-28 tools page states them as MUSTs, not hygiene tips: *"Servers **MUST**: Validate all tool inputs; Implement proper access controls; Rate limit tool invocations; Sanitize tool outputs"*. Output sanitization is the one most servers skip - tool output is model input, so strip or neutralize upstream content that could carry instructions.
 
-Bound input size, too. `maxToolInputElements` on the `McpServer` constructor (sdk 1.32.0 / server 2.3.0, **off by default**) caps the combined array elements and object members in one call's `arguments`; an oversized call returns an `isError` result naming the limit before the schema runs. The transport's 4 MiB `maxRequestBodySize` is the coarse limit, this is the fine one.
+Bound input size, too: this is the opt-in half of a High advisory (GHSA-46jr-4wx8-v453, see `security-auth.md`). `maxToolInputElements` on the `McpServer` constructor (sdk 1.32.0 / server 2.3.0, **off by default**) caps the combined array elements and object members in one call's `arguments`; an oversized call returns an `isError` result naming the limit before the schema runs. It covers tool arguments only, so also lower the transport's `maxRequestBodySize` (default 4 MiB).
 
 ```typescript
 const server = new McpServer({ name: "my-server", version: "1.0.0" }, { maxToolInputElements: 10_000 });
@@ -490,16 +488,16 @@ Beyond tools, the spec (2025-11-25) defines primitives a production server often
 | Primitive | Methods | When you need it |
 |-----------|---------|------------------|
 | **Prompts** | `prompts/list`, `prompts/get` (`registerPrompt`) | Reusable, parameterized prompt templates users invoke by name (slash-commands, canned workflows). Args are completable. Since server 2.3.0 (and sdk 1.32.0 for `tools/call` too), a call without `arguments` is validated as `{}`, so a `.default()` on the whole args schema is no longer applied. |
-| **Resources** | `resources/list`, `resources/read` (`server.resource(name, uri, config, readCallback)`) | Documentation or structured data exposed by URI - a `docs://` scheme is the common convention for guides shipped alongside tools. |
+| **Resources** | `resources/list`, `resources/read` (`server.registerResource(name, uri, config, readCallback)`) | Documentation or structured data exposed by URI - a `docs://` scheme is the common convention for guides shipped alongside tools. |
 | **Resource Templates** | `resources/templates/list` (RFC 6570 URI templates) | Parameterized resources - `docs://{id}` instead of enumerating every static URI. Template variables are completable. |
 | **Pagination** | opaque `cursor` param + `nextCursor` in result, on every `*/list` | Large tool/resource/prompt catalogs. The cursor is opaque - never parse or synthesize it; loop until `nextCursor` is absent. Distinct from in-tool `offset`/`limit` args. |
 | **Completions** | `completion/complete` | Argument autocomplete for prompt args and resource-template variables. Return ranked candidates with `hasMore`/`total` hints. SDK gotcha: `completable(z.string(), cb).describe(...)` silently drops the completion ([#2949](https://github.com/modelcontextprotocol/typescript-sdk/issues/2949)) - only `.optional()` survives after `completable()`, so describe the inner schema. |
-| **Cancellation** | `notifications/cancelled` | Client aborts an in-flight long request by id. Honor it via the handler's abort signal (`extra.signal` v1 / `ctx.mcpReq.signal` v2) - stop work, release resources. |
+| **Cancellation** | `notifications/cancelled` | Client aborts an in-flight long request by id; on 2026-07-28 HTTP it closes the response stream instead. Honor it via the handler's abort signal (`extra.signal` v1 / `ctx.mcpReq.signal` v2) - stop work, release resources. |
 
 **File-backed resources and templates are a path-traversal surface.** Never pass a template variable or client-supplied URI to a filesystem API unchecked: `..` arrives raw and percent-encoded, and a symlink inside your root can point outside it. Resolve the real path and confirm it is still under the root before reading.
 
 ```typescript
-server.resource("search-operators", "docs://search-operators", {
+server.registerResource("search-operators", "docs://search-operators", {
   title: "Search Operators Guide",
   description: "Supported search operators and syntax",
   mimeType: "text/markdown",

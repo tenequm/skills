@@ -15,7 +15,7 @@ func TestUserValidation(t *testing.T) {
     }{
         {
             name:    "valid user",
-            user:    User{Email: "[email protected]", Age: 25},
+            user:    User{Email: "alice@example.com", Age: 25},
             wantErr: nil,
         },
         {
@@ -25,7 +25,7 @@ func TestUserValidation(t *testing.T) {
         },
         {
             name:    "negative age",
-            user:    User{Email: "[email protected]", Age: -1},
+            user:    User{Email: "alice@example.com", Age: -1},
             wantErr: ErrInvalidAge,
         },
     }
@@ -277,7 +277,7 @@ func TestService(t *testing.T) {
 go install go.uber.org/mock/mockgen@v0.6.0
 ```
 
-mockgen has two supported modes: **source mode** (`-source=repository.go`, shown below) and **package mode** (`-destination=... <import path> <interfaces>`). Package mode replaced reflect mode - "Deprecated reflect mode and replaced it with the new package mode." Do not write new `-reflect`-style invocations. Stay on the released v0.6.0: mockgen from `@main` fails package mode on Go 1.27.3+ modules with `export data version 5 is greater than maximum supported version 4` ([uber-go/mock#331](https://github.com/uber-go/mock/issues/331), fix unmerged in [#332](https://github.com/uber-go/mock/pull/332)), while v0.6.0 generates in both modes on go1.27.4.
+mockgen has two supported modes: **source mode** (`-source=repository.go`, shown below) and **package mode** (`-destination=... <import path> <interfaces>`). Package mode replaced reflect mode - "Deprecated reflect mode and replaced it with the new package mode." Do not write new `-reflect`-style invocations. Stay on the released v0.6.0: mockgen from `@main` fails package mode on Go 1.27.2+ modules with `export data version 5 is greater than maximum supported version 4` ([uber-go/mock#331](https://github.com/uber-go/mock/issues/331), fix unmerged in [#332](https://github.com/uber-go/mock/pull/332)), while v0.6.0 generates in both modes on go1.27.4.
 
 ```go
 //go:generate mockgen -source=repository.go -destination=mock_repository.go -package=user
@@ -449,7 +449,7 @@ go test -race ./...
 ```
 
 - Zero false positives - if it reports a race, it is real
-- ~2-10x slower, ~5-10x more memory
+- 2-20x slower, 5-10x more memory
 - Only detects races on actually executed paths
 - **Always use `-race` in CI** - the single most important testing flag - but keep wall-clock, latency and load assertions out of the race run (see Lessons from Real Suites below)
 - Combine with `-count=N` for better detection: before calling a race fixed, rerun the touched test with `-race -count=30` or more. Stress also exposes races in the test itself, such as reading output before a goroutine finishes draining it - fix those by polling with a deadline, not by sleeping
@@ -504,7 +504,7 @@ func FuzzParse(f *testing.F) {
 }
 ```
 
-Run: `go test -fuzz=FuzzParse`
+Run one target in one package, with a time limit: `go test -fuzz='^FuzzParse$' -fuzztime=30s ./internal/parse`. `-fuzz` rejects several packages (`cannot use -fuzz flag with multiple packages`), and without `-fuzztime` "The default is to run forever."
 
 Seed corpus stored in `testdata/fuzz/<FuzzTestName>/` - commit to version control.
 
@@ -756,7 +756,7 @@ go test -tags=integration ./...        # Build tag
 go test -parallel 4 ./...              # Max parallel tests
 go test -timeout 10m ./...             # Test timeout
 go test -bench=. -benchmem ./...       # Benchmarks
-go test -fuzz=FuzzParse ./...          # Fuzzing
+go test -fuzz='^FuzzParse$' -fuzztime=30s ./internal/parse  # Fuzzing: one package only
 go test -coverprofile=c.out ./...      # Coverage
 go test -covermode=atomic ./...        # Atomic coverage
 go test -coverpkg=./... ./...          # Cross-package coverage

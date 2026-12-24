@@ -2,7 +2,7 @@
 
 Voice-call audio on iPhone: `AVAudioSession` setup, microphone permission, interruptions and route changes, an outgoing-only CallKit call, LiveKit under CallKit, and staying alive with the screen locked.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every block built together in a scratch XcodeGen app on LiveKit 2.17.0 (`xcodebuild -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO`, Swift 6, iOS 26 target), once as is and once with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`; the CallKit block also compiled with `swiftc -emit-sil` with and without `-default-isolation MainActor`; LiveKit behavior read from the `2.17.0` tag source; availability quoted from the iOS 27.0 SDK headers. Not run on a device. 2026-10-13: the Simulator CallKit stand-ins and the fed-audio helper compiled with `swiftc -emit-sil` (simulator and device targets, with and without `-default-isolation MainActor`); the muted-publish timeout and the mixer APIs read from the LiveKit `2.17.0` source; the Simulator CallKit behavior and the publish fix observed in a voice-call app on an iOS 27.0 Simulator and an iOS 27.2 iPhone. 2026-10-24: the room lifecycle traps re-read against the LiveKit `2.18.0` tag and its CHANGELOG.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every block built together in a scratch XcodeGen app on LiveKit 2.17.0 (`xcodebuild -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO`, Swift 6, iOS 26 target), once as is and once with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`; the CallKit block also compiled with `swiftc -emit-sil` with and without `-default-isolation MainActor`; LiveKit behavior read from the `2.17.0` tag source; availability quoted from the iOS 27.0 SDK headers. Not run on a device. 2026-10-13: the Simulator CallKit stand-ins and the fed-audio helper compiled with `swiftc -emit-sil` (simulator and device targets, with and without `-default-isolation MainActor`); the muted-publish timeout and the mixer APIs read from the LiveKit `2.17.0` source; the Simulator CallKit behavior and the publish fix observed in a voice-call app on an iOS 27.0 Simulator and an iOS 27.2 iPhone. 2026-10-24: the room lifecycle traps re-read against the LiveKit `2.18.0` tag and its CHANGELOG. 2026-12-24 (Xcode 27.3): the LiveCommunicationKit block built and run in the iOS 27.2 Simulator; the LiveKit block built for a device against LiveKit 2.21.0; LiveKit behavior re-read at the `2.21.0` tag.
 
 ## Contents
 - [Session for a voice call](#session-for-a-voice-call)
@@ -10,6 +10,7 @@ Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: ever
 - [Interruptions and route changes](#interruptions-and-route-changes)
 - [CallKit: outgoing-only call](#callkit-outgoing-only-call)
 - [CallKit gotchas](#callkit-gotchas)
+- [LiveCommunicationKit: outgoing call](#livecommunicationkit-outgoing-call)
 - [LiveKit under CallKit](#livekit-under-callkit)
 - [Background and the locked screen](#background-and-the-locked-screen)
 
@@ -100,7 +101,7 @@ func observeRouteChanges(_ onChange: (AVAudioSession.RouteChangeReason, AVAudioS
 
 ## CallKit: outgoing-only call
 
-CallKit gives the call the system call UI, lock-screen and AirPods controls, and audio-session priority. `CXProvider` is iOS-only (`API_UNAVAILABLE(macos, tvos)` in `CXProvider.h`). LiveCommunicationKit (`ConversationManager`, iOS 17.4+) is Apple's newer API with the same model - `StartConversationAction`, `MuteConversationAction`, `EndConversationAction`, `didActivate`/`didDeactivate` for the audio session; CallKit is not deprecated in the 27 SDK and this file uses it. Media playback (not calls) reaches the Lock Screen and Control Center through the NowPlaying framework (`MediaSessionRepresentable`, iOS/macOS 27).
+CallKit gives the call the system call UI, lock-screen and AirPods controls, and audio-session priority. `CXProvider` is iOS-only (`API_UNAVAILABLE(macos, tvos)` in `CXProvider.h`). LiveCommunicationKit (iOS 17.4+) is Apple's newer API with the same model, and the one Apple now recommends moving to; CallKit is not deprecated in the 27 SDK. New apps: see [LiveCommunicationKit](#livecommunicationkit-outgoing-call); the audio-session rules and Simulator stand-ins below apply to both. Media playback (not calls) reaches the Lock Screen and Control Center through the NowPlaying framework (`MediaSessionRepresentable`, iOS/macOS 27).
 
 The flow, from Apple's [Making and receiving VoIP calls](https://developer.apple.com/documentation/callkit/making-and-receiving-voip-calls) and the Speakerbox sample:
 
@@ -299,9 +300,116 @@ extension CallController: @MainActor CXProviderDelegate {
 - **China.** App Review rejects apps with CallKit active in the China storefront (Guideline 5.0, at the MIIT's request, since 2018 - [rejection text quoted here](https://github.com/Azure/azure-sdk-for-ios/issues/1537)). Either exclude China in App Store Connect or disable CallKit there and fall back to plain in-app audio.
 - Unverified: whether `UIBackgroundModes` must contain `voip` for an outgoing-only provider. Old reports say the provider resets immediately without it; shipping voice-call apps and LiveKit's example declare it, so declare it.
 
+## LiveCommunicationKit: outgoing call
+
+[WWDC26 session 226](https://developer.apple.com/videos/play/wwdc2026/226/): "If you have an app that uses traditional approaches, like the CXProvider API, now is a great time to move over to LiveCommunicationKit." The manager plays both `CXProvider` and `CXCallController`: your buttons and the system UI both arrive at one delegate method as actions.
+
+```swift
+import AVFAudio
+import Foundation
+import LiveCommunicationKit
+import Observation
+
+@MainActor
+@Observable
+final class ConversationController {
+    enum Event: Sendable { case started(UUID), ended(UUID), audio(active: Bool), reset }
+
+    private(set) var status = "idle"
+    @ObservationIgnored private let manager: ConversationManager
+    @ObservationIgnored private let relay: ConversationRelay
+    @ObservationIgnored private var callID: UUID?
+
+    init() {
+        let (events, continuation) = AsyncStream.makeStream(of: Event.self)
+        relay = ConversationRelay(events: continuation)
+        manager = ConversationManager(configuration: .init(
+            ringtoneName: nil, iconTemplateImageData: nil,
+            maximumConversationGroups: 1, maximumConversationsPerConversationGroup: 1,
+            includesConversationInRecents: false, supportsVideo: false, supportedHandleTypes: [.generic]))
+        manager.delegate = relay // weak: this controller keeps the relay alive
+        Task { [weak self] in for await event in events { self?.handle(event) } }
+    }
+
+    func start(calling name: String) async {
+        guard callID == nil else { return }
+        let id = UUID()
+        callID = id // claimed before the first await, as in CallController; ask for the microphone here too
+        let handle = Handle(type: .generic, value: name, displayName: name)
+        await perform(StartConversationAction(conversationUUID: id, handles: [handle], isVideo: false))
+    }
+
+    func hangUp() async {
+        guard let callID else { return }
+        await perform(EndConversationAction(conversationUUID: callID))
+    }
+
+    /// Transport callback: the far end is live.
+    func remoteAnswered() {
+        guard let call = manager.conversations.first(where: { $0.uuid == callID }) else { return }
+        manager.reportConversationEvent(.conversationConnected(.now), for: call)
+        status = "live"
+    }
+
+    private func perform(_ action: sending ConversationAction) async {
+        nonisolated(unsafe) let manager = manager // not Sendable, and perform(_:) runs off the main actor
+        do { try await manager.perform([action]) } catch {
+            callID = nil
+            status = "refused: \(error.localizedDescription)"
+        }
+    }
+
+    private func handle(_ event: Event) {
+        switch event {
+        case .started: status = "connecting" // open the transport, then call remoteAnswered()
+        case .ended, .reset: callID = nil; status = "ended" // close the transport
+        case .audio: break // start or stop audio I/O here and only here
+        }
+    }
+}
+
+/// Apple does not document the delegate's queue: answer the action here, pass Sendable values on in order.
+nonisolated final class ConversationRelay: ConversationManagerDelegate {
+    private let events: AsyncStream<ConversationController.Event>.Continuation
+
+    init(events: AsyncStream<ConversationController.Event>.Continuation) { self.events = events }
+
+    func conversationManager(_ manager: ConversationManager, perform action: ConversationAction) {
+        switch action {
+        case let start as StartConversationAction:
+            if let call = manager.conversations.first(where: { $0.uuid == start.conversationUUID }) {
+                manager.reportConversationEvent(.conversationStartedConnecting(.now), for: call)
+            }
+            start.fulfill(dateStarted: .now)
+            events.yield(.started(start.conversationUUID))
+        case is EndConversationAction:
+            action.fulfill()
+            events.yield(.ended(action.conversationUUID))
+        default:
+            action.fail() // add MuteConversationAction and PauseConversationAction when you support them
+        }
+    }
+
+    func conversationManager(_: ConversationManager, timedOutPerforming action: ConversationAction) {
+        events.yield(.ended(action.conversationUUID))
+    }
+
+    func conversationManager(_: ConversationManager, didActivate _: AVAudioSession) { events.yield(.audio(active: true)) }
+    func conversationManager(_: ConversationManager, didDeactivate _: AVAudioSession) { events.yield(.audio(active: false)) }
+    func conversationManagerDidReset(_: ConversationManager) { events.yield(.reset) }
+    func conversationManagerDidBegin(_: ConversationManager) {}
+    func conversationManager(_: ConversationManager, conversationChanged _: Conversation) {}
+}
+```
+
+- Run in the iOS 27.2 Simulator with Xcode 27.3 (start, connected, end) with the `facetime` scheme stand-in from CallKit gotchas; `didActivate` does not arrive there, so add the audio stand-in too. Not run on a device.
+- `Conversation.state` stayed `.idle` in the Simulator even after `conversationConnected` was reported (observed): assert on your own state.
+- An action times out after 30 s by default (`timeoutDate`). Apple's session creates the manager at launch and, for a join, fulfills only after the media is up; the sample above fulfills at once and reports the connection separately.
+- Hold: declare the `.pausing` capability in a `.conversationUpdated` event, then handle `PauseConversationAction` (`isPaused`). Recents: `includesConversationInRecents: true` with a stable handle value; a redial arrives as a start-call intent in an `NSUserActivity` on your scene.
+
 ## LiveKit under CallKit
 
-Read from LiveKit Swift at the `2.17.0` tag (`AudioManager.swift` unchanged in `2.18.0` and `2.19.0`) - [Docs/audio.md](https://github.com/livekit/client-sdk-swift/blob/main/Docs/audio.md), `Sources/LiveKit/Audio/Manager/AudioManager.swift` - and the [CallKit example](https://github.com/livekit-examples/swift-example-collection/tree/main/callkit) (`4482e33`). LiveKit manages `AVAudioSession` itself by default, which fights CallKit. Hand the session to CallKit and gate the engine on the activation window:
+Read from LiveKit Swift at the `2.17.0` tag (the APIs used here behave the same at `2.21.0`, and this block compiles against it) - [Docs/audio.md](https://github.com/livekit/client-sdk-swift/blob/main/Docs/audio.md), `Sources/LiveKit/Audio/Manager/AudioManager.swift` - and the [CallKit example](https://github.com/livekit-examples/swift-example-collection/tree/main/callkit) (`4482e33`). LiveKit manages `AVAudioSession` itself by default, which fights CallKit. Hand the session to CallKit and gate the engine on the activation window:
 
 ```swift
 /// LiveKit's side of a CallKit call. One instance per call; each method names the CallController hook that calls it.
@@ -371,7 +479,7 @@ extension LiveKitCall: RoomDelegate {
 - `setEngineAvailability(.none)` keeps the engine off "even if recording or playback is requested"; back at `.default`, "the engine will start as soon as possible if recording and/or playback had been previously requested while disabled (i.e., pending requests are honored once availability allows)" - so connecting and publishing before `didActivate` is correct.
 - With automatic configuration off, "the SDK will not touch the session category. Make sure your app sets `.playAndRecord` before unmuting or publishing the mic." `VoiceAudio.configure()` in `CXStartCallAction` does that.
 - Permission: `setEngineAvailability(_:)` does not prompt; restoring input without permission throws `LiveKitError` `.deviceAccessDenied`. Request permission before `CXStartCallAction` (the `start(calling:)` guard above).
-- `AudioPublishOptions(dtx:red:)` both default to `true`. DTX stops sending packets during silence; turn it off when the far end detects end-of-turn from the silence it hears (voice agents), or it may never see the turn end. `red: false` drops redundant audio encoding. Set them as `RoomOptions.defaultAudioPublishOptions`, not only on the first publish (see the reconnect notes below).
+- `AudioPublishOptions(dtx:red:)` both default to `true`. DTX stops sending packets during silence; turn it off when the far end detects end-of-turn from the silence it hears (voice agents), or it may never see the turn end. `red: false` drops redundant audio encoding. Set them as `RoomOptions.defaultAudioPublishOptions`, not only on the first publish (see the reconnect notes below). The room default works for DTX only from LiveKit 2.20.0; before that a track published without its own options kept DTX on.
 - Mute modes (`AudioManager.shared.set(microphoneMuteMode:)`): `.voiceProcessing` (default) - fast, mic indicator off, but "iOS plays a short system sound when muting or unmuting"; `.inputMixer` - no sound, mic indicator stays on; `.restart` - slow, reconfigures the session, avoid.
 
 ```swift
@@ -385,14 +493,14 @@ func useSilentMute() throws {
 
 ### Room lifecycle traps
 
-From the LiveKit 2.17.0 source, not run, unless marked; re-read at the 2.18.0 tag (2026-10-24), where only the failed-reconnect trap changed, and at 2.19.0 (2026-11-19), where `connect` still runs `cleanUp(withError:)` before rethrowing:
+From the LiveKit 2.17.0 source, not run, unless marked; re-read at the 2.18.0 tag (2026-10-24), where only the failed-reconnect trap changed, and at 2.19.0 (2026-11-19), where `connect` still runs `cleanUp(withError:)` before rethrowing, and at 2.21.0 (2026-12-24), where they still hold:
 
 - **Full reconnect looks like everyone leaving.** `Room.cleanUp(isFullReconnect: true)` runs `cleanUpParticipants`, and `Participant.cleanUp` fires `room(_:participantDidDisconnect:)` for every remote participant while `connectionState` is still `.reconnecting` (`Core/Room.swift`, `Participant/Participant.swift`). Guard on it, as `LiveKitCall` does.
 - **Muted tracks are not republished.** After a full reconnect `LocalParticipant.republishAllTracks()` skips muted tracks (`Core/Room+EngineDelegate.swift`, `Participant/LocalParticipant.swift`). A later `setMicrophone(enabled: true)` creates a new track with `publishOptions: nil`, which falls back to `roomOptions.defaultAudioPublishOptions` - DTX back on unless the room default turns it off.
 - **Muting before the first publish does nothing, and publishing a muted track times out.** `set(source:enabled:)` mutes an existing publication; with none, `enabled: false` returns `nil` (`Participant/LocalParticipant.swift`). `publish(audioTrack:)` then waits for the track's first captured frame whenever input is available (`LocalParticipant.swift`, `startWaitingForFrames`), and the watcher gives up after 5 s (`Track/Local/LocalAudioTrack.swift`, `AudioFrameWatcher`, `defaultTimeout: 5`). A track muted before publish captures nothing, so the publish fails with `LiveKitError` `.timedOut` (observed on a device). To start muted, publish unmuted with `AudioManager.shared.mixer.micVolume = 0`, mute right after, then restore the volume, as `LiveKitCall.join` does; the publish then took about 70 ms.
 - **A failed full reconnect is reported as success.** In 2.17.0 the room can end up `.connected` with its state reset by `cleanUp(isFullReconnect: true)` - no sid, no participants - with no further reconnect attempt and no `didDisconnect`, so nothing tells the app the call is dead. Fixed in 2.18.0 ([#1144](https://github.com/livekit/client-sdk-swift/pull/1144)): later attempts retry the full reconnect, and when all fail the room disconnects with the error. Below 2.18.0, add a watchdog: after `room(_:didUpdateConnectionState:from:)` returns to `.connected` from `.reconnecting`, end the call if the agent participant has not reappeared within a few seconds.
 - **2.18.0 fixes worth knowing** (from its CHANGELOG): audio transceivers are now stopped on unpublish, so repeated publish/unpublish cycles (mute by unpublish, republish after reconnect) no longer accumulate native memory; data published right after `connect()` is no longer silently dropped in single peer connection and publisher-primary modes; screen sharing on iOS 27 captures in process through ScreenCaptureKit and the system picker, with no Broadcast Upload Extension (`ScreenShareCaptureOptions.useScreenCaptureKit = false` keeps ReplayKit).
-- **Use 2.19.0 or later** ([CHANGELOG](https://github.com/livekit/client-sdk-swift/blob/2.19.0/CHANGELOG.md)). Security: its WebRTC build removes the AAA Certificate Services root from the TURN/TLS trust anchors, so certificates from the compromised eMudhra intermediates are rejected. It also fixes two crashes that hit only optimized (Release, TestFlight) builds - a `SIGSEGV` in `strlen` from `RegionManager` when connecting to LiveKit Cloud, and one in `pb_enc_varint` on the first reliable data send in CocoaPods builds - and makes `performRpc` throw `CancellationError` as soon as the calling task is cancelled. The Rust core package changes from LiveKitUniFFI to LiveKitFFI (`livekit-ffi-xcframework`), so SwiftPM re-resolves once: commit the new `Package.resolved` (ios-project-setup.md, .gitignore).
+- **Use 2.21.0 or later** ([CHANGELOG](https://github.com/livekit/client-sdk-swift/blob/2.21.0/CHANGELOG.md)). It fixes data races that could crash at startup or stop audio processing callbacks, and a disconnect when several reconnect triggers fire at once. It also makes every reconnect attempt after the first a full one, so expect the "everyone left" callbacks above more often, and turns `RoomOptions.singlePeerConnection` on by default (needs LiveKit Cloud or server 1.9.2; older servers fall back). 2.20.0 needs Swift 6.2 / Xcode 26. Open issues: apps running on a Mac as "Designed for iPad" cannot connect ([#1281](https://github.com/livekit/client-sdk-swift/issues/1281)), and `mixer.capture(appAudio:)` can crash when the engine is recreated while you feed it ([#1272](https://github.com/livekit/client-sdk-swift/issues/1272)), so keep it to test runs. 2.19.0, security: its WebRTC build removes the AAA Certificate Services root from the TURN/TLS trust anchors, so certificates from the compromised eMudhra intermediates are rejected. 2.19.0 also fixes two crashes that hit only optimized (Release, TestFlight) builds - a `SIGSEGV` in `strlen` from `RegionManager` when connecting to LiveKit Cloud, and one in `pb_enc_varint` on the first reliable data send in CocoaPods builds - and makes `performRpc` throw `CancellationError` as soon as the calling task is cancelled. The Rust core package changes from LiveKitUniFFI to LiveKitFFI (`livekit-ffi-xcframework`), so SwiftPM re-resolves once: commit the new `Package.resolved` (ios-project-setup.md, .gitignore).
 - **Room state is reset before `didDisconnectWithError`.** `cleanUp` replaces the whole state (metadata `nil`, `.disconnected`) and the state observer then notifies the delegate (`Core/Room.swift`, `Core/Room+EngineDelegate.swift`), so `room.metadata` is already gone there. Cache it from `room(_:didUpdateMetadata:)`, or read it in `participantDidDisconnect`, which the SDK awaits before resetting.
 - **A failed connect reports participants leaving first.** Observed once in the Simulator: when `room.connect` timed out on ICE, `participantDidDisconnect` for the already-joined agent arrived before `connect` threw, and the app showed "agent left". The source matches: `connect`'s catch runs `cleanUp(withError:)` before rethrowing (`Core/Room.swift`), and the reset from `.connecting` fires `didFailToConnectWithError`, not `didDisconnectWithError`. Ignore room callbacks until `connect` returns (`joined` above); the fix is build-tested only.
 - **Agent captions are text streams.** livekit-agents 1.x sends transcriptions on the text-stream topic `lk.transcription` (`Agent/Chat/Receive/TranscriptionStreamReceiver.swift`); `room(_:participant:trackPublication:didReceiveTranscriptionSegments:)` fires only for the legacy transcription data packet (`Core/Room.swift`); do not wait on it for agent captions. `Room.registerTextStreamHandler(for:onNewStream:)` registers unordered: each stream's handler runs in its own detached task (`DataStream/DataStreams.swift` since 2.19.0, which moved data streams onto the Rust core), so sort by `info.timestamp`. A second handler for the same topic throws `StreamError.handlerAlreadyRegistered` - the SDK's agent `Session` registers `lk.transcription` itself.

@@ -7,6 +7,55 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+### Added
+
+- App Intents: the Siri AI Developer Preview (27.3) - tool intents and the extension form for lower deployment
+  targets, app skills, entity authentication policies, Siri Evaluations - plus the `.video` domain, ActivityKit on
+  macOS 27.3, and a foreground retry when a background call start is refused.
+- LiveCommunicationKit: a complete outgoing-call example, run in the Simulator, now that Apple recommends moving
+  from `CXProvider`.
+- Testing: UI tests in Swift Testing (final in Xcode 27.3), `XCUIHinge`, the `()` a Swift Testing selector needs,
+  Automation Mode on your own CI Macs, App Intents metadata missing on a new Simulator.
+- Concurrency: `withTaskCancellationShield` behind `#available` crashing at launch on older OSes (swift#93579, still
+  in Xcode 27.3), and the OS floor of `isolated deinit` outside `@MainActor` classes.
+- macOS: `kAXTrustedCheckOptionTargetBundleIdentifier`, folder-scoped Full Disk Access, touch input, TCC keying bare
+  executables by path.
+- SwiftUI: iPhone Duo side bars and size-class rules, following the end of a streaming list.
+- Builds: `xctrace toc` / `show` / `triage`, stale `.pcm` failures after a binary framework bump, new Xcode MCP tools,
+  XcodeGen unknown-key warnings and the `--use-cache` xcconfig gap, a beta app from one xcconfig.
+- CI: a smoke set on pull requests, Simulator job order, script deadlines, artifact names for re-runs.
+- Speech: choosing `SpeechTranscriber` or `DictationTranscriber` by language. Push: one APNs topic per app. App Store:
+  the January 12, 2027 age-rating deadline and the On-Demand Resources cutoff.
+
+### Changed
+
+- Xcode 27.3 is final (Swift 6.4.4, iOS and macOS 27.3 SDKs).
+- LiveKit 2.21.0 and XcodeGen 2.49.1; what changed in reconnects, defaults and download size.
+- `xcode-27` runners: Xcode 27.3 is installed without a Simulator runtime and makes simulators unstable, so the
+  examples stay on 27.2.
+- `devicectl` JSON v6 keys (`osPlatform`, `fidelity`).
+
+### Fixed
+
+- swift#92915 is fixed in Swift 6.4.4 / Xcode 27.3.
+- Accessibility onboarding: from macOS 27.3 most apps are listed under System & App Protection Override, and
+  `AXIsProcessTrusted()` can mean access to one app only.
+- iOS 27.1 APIs compile for Mac Catalyst again with the 27.3 SDK (checked; Apple lists no fix).
+- `ToolbarContent.hidden(_:)` works on iOS 26.4 and later, not only on macOS.
+- `NotificationService` needs `nonisolated` in a target with MainActor default isolation.
+- Only some App Schema domains reach Siri; journaling and reader are Shortcuts-only.
+- LiveKit's room-default `dtx: false` needs 2.20.0; the dSYM workaround is not needed from 2.19.0.
+- Stale CI claims: closed runner issues, Node 20 removal, the macOS version of the `xcode-27` image.
+
+### Security
+
+- Sparkle 2.11.0 fixes a sandbox escape and 2.11.1 a delta-update heap overflow; signed feeds stop package replay.
+- GitHub blocks `pull_request_target` by default in affected public repositories since 2026-12-02.
+
+Verified against: swift@6.4.4, xcode@27.3, ios@27.3, macos@27.3, LiveKit@2.21.0, xcodegen@2.49.1
+
 ## [0.6.0] - 2026-11-19
 
 ### Added
