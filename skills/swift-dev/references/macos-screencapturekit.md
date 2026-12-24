@@ -2,7 +2,7 @@
 
 Capturing displays, windows and app audio with `SCStream`: content discovery, filters, configuration, outputs, the audio-only pattern, error recovery, teardown, recording/picker/screenshot APIs and Screen Recording TCC.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every Swift block compiled through SIL (`swiftc -emit-sil -target arm64-apple-macos15.0 -swift-version 6`, with and without `-default-isolation MainActor`) so region-isolation errors surface; availability, defaults and error codes read from the macOS 27.0 SDK headers (`SCStream.h`, `SCError.h`, `SCScreenshotManager.h`, `SCRecordingOutput.h`, `SCClipBufferingOutput.h`, `SCRecordingEditor.h`). No capture code was run. 2026-10-13: the clip-buffering limit and ordering re-read from `SCClipBufferingOutput.h` / `SCStream.h`; the corrected clip example and the macOS 27 filter/attachment additions compiled through SIL.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every Swift block compiled through SIL (`swiftc -emit-sil -target arm64-apple-macos15.0 -swift-version 6`, with and without `-default-isolation MainActor`) so region-isolation errors surface; availability, defaults and error codes read from the macOS 27.0 SDK headers (`SCStream.h`, `SCError.h`, `SCScreenshotManager.h`, `SCRecordingOutput.h`, `SCClipBufferingOutput.h`, `SCRecordingEditor.h`). No capture code was run. 2026-10-13: the clip-buffering limit and ordering re-read from `SCClipBufferingOutput.h` / `SCStream.h`; the corrected clip example and the macOS 27 filter/attachment additions compiled through SIL. 2026-12-24: the 27.3 prompt note is from third-party reports, not reproduced.
 
 ## Contents
 - Content discovery and filters
@@ -396,10 +396,11 @@ Screen capture has no entitlement; it is a TCC runtime grant. The pane is "Scree
 | Call | Shows dialog | Use |
 |---|---|---|
 | `CGPreflightScreenCaptureAccess()` | No | Every permission-sensitive UI refresh and every recording start. Cheap. |
-| `CGRequestScreenCaptureAccess()` | Yes, once | Exactly once, at the onboarding step the user is looking at |
+| `CGRequestScreenCaptureAccess()` | Yes, once (on 27.3 pre-release builds developers saw none, see below) | Exactly once, at the onboarding step the user is looking at |
 
 - Never cache "granted" in `UserDefaults`. Users revoke between launches, and a stale flag means silent recordings with no error. Re-check on `NSApplication.didBecomeActiveNotification` too: state read in `onAppear` goes stale when the user visits Settings and returns.
 - Call `CGRequestScreenCaptureAccess()` at the "Grant Screen Recording" step, not at a final "Complete Setup" - users who click "Open System Settings" first otherwise never hit the in-app request.
+- On macOS 27.3 pre-release builds two projects measured that the request shows no dialog and adds no entry, while adding the app with + in the pane turns it on ([Cap](https://github.com/CapSoftware/Cap/pull/4424), beta 2; [JustNow](https://github.com/yjsoon/justnow/pull/118)). Apple's notes do not mention it. Do not depend on the dialog: offer a button that opens the pane, and tell the user to click + there and choose the app.
 - Do not call it in `App.init()`: the grant can be attributed to the parent process (the terminal). Call it from `applicationDidFinishLaunching` or later.
 - After granting, macOS offers "Quit & Reopen"; capture typically needs the relaunch. Make Screen Recording the last onboarding step and frame the restart as "setup complete".
 - `captureMicrophone = true` needs both Screen Recording and Microphone grants, plus `NSMicrophoneUsageDescription` and (hardened runtime) `com.apple.security.device.audio-input`. Mic permission handling is in `macos-audio-pipeline.md`.
@@ -412,12 +413,15 @@ Deep links (the `com.apple.settings.PrivacySecurity.extension` form lands on the
 enum SystemSettingsPane: String {
     case screenCapture = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture"
     case microphone = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Microphone"
+    // Named System & App Protection Override on 27.3
     case accessibility = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
     case loginItems = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
 
     @MainActor func open() { NSWorkspace.shared.open(URL(string: rawValue)!) }
 }
 ```
+
+For Full Disk Access use `com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles`, the form `ESClient.h` documents for macOS 13 and later: macOS 27.3 no longer supports `com.apple.preference.security?Privacy_AllFiles` (194595765).
 
 Development reset: `tccutil reset ScreenCapture com.example.app`. Grants that read "on" but deliver silence, or reset on every rebuild, are signing/CDHash problems - see the TCC section of `macos-audio-pipeline.md`.
 

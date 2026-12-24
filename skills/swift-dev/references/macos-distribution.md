@@ -2,7 +2,7 @@
 
 Shipping a Mac app: Developer ID + notarization, Mac App Store, sandbox and hardened runtime entitlements, nested signing, Sparkle, and the `xcodebuild` signing traps.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: flags checked against `xcodebuild -help`, `notarytool --help` (1.1.3), `altool --help` (27.0.5), `stapler`, `codesign`, `spctl`; ad-hoc signed and inspected a test bundle with the `codesign` commands below; built unsigned `pkgbuild`/`productbuild` packages; reproduced the bracketed-setting parse bug; built the Sparkle snippet against Sparkle 2.10.0. Developer ID signing, notarization and uploads were not run (no credentials used). 2026-10-13: DMG signing and `find-identity` guidance re-read from Apple's packaging guide; `notarytool store-credentials --help`, `man spctl` and the Sparkle 2.10.0 release notes re-checked. 2026-10-24 (Xcode 27.1): the bare-CLI identifier commands, the `-R` requirement check and `strip` invalidating a signature run ad hoc on a scratch binary.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: flags checked against `xcodebuild -help`, `notarytool --help` (1.1.3), `altool --help` (27.0.5), `stapler`, `codesign`, `spctl`; ad-hoc signed and inspected a test bundle with the `codesign` commands below; built unsigned `pkgbuild`/`productbuild` packages; reproduced the bracketed-setting parse bug; built the Sparkle snippet against Sparkle 2.10.0. Developer ID signing, notarization and uploads were not run (no credentials used). 2026-10-13: DMG signing and `find-identity` guidance re-read from Apple's packaging guide; `notarytool store-credentials --help`, `man spctl` and the Sparkle 2.10.0 release notes re-checked. 2026-10-24 (Xcode 27.1): the bare-CLI identifier commands, the `-R` requirement check and `strip` invalidating a signature run ad hoc on a scratch binary. 2026-12-24: Sparkle 2.11.0/2.11.1 release notes, advisories and settings page read; the Sparkle block was not rebuilt.
 
 ## Contents
 - Choosing a channel
@@ -218,7 +218,7 @@ codesign --verify --deep --strict MyApp.app
 
 `--deep` is fine for `--verify`; never add it to `OTHER_CODE_SIGN_FLAGS` - it re-signs the Downloader XPC service with the wrong entitlements.
 
-Sparkle in SwiftUI (Sparkle 2.10 via SPM):
+Sparkle in SwiftUI (Sparkle 2.11 via SPM):
 
 ```swift
 import SwiftUI
@@ -244,7 +244,9 @@ struct MyApp: App {
 
 [Sparkle 2.10.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.0) requires macOS 12 or later ("due to Xcode 27 dropping support for deploying to older OS versions") and drops CocoaPods. If you write the appcast by hand, add `<sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>` to each `<item>`.
 
-Sparkle verifies updates with its own EdDSA key, separate from Apple signing. With SPM the tools live in `.build/artifacts/sparkle/Sparkle/bin/` (`generate_keys`, `sign_update`, `generate_appcast`): run `sign_update MyApp-1.0.0.dmg` per release and put the signature into `appcast.xml`, or let `generate_appcast` do both.
+Use 2.11.1 or later. 2.11.0 fixes a sandbox escape through the installer ([GHSA-rw5q-p75w-q253](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-rw5q-p75w-q253), high, up to 2.10.1) and 2.11.1 a heap overflow in delta updates ([GHSA-gp69-q8j4-86h7](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-gp69-q8j4-86h7), medium).
+
+Sparkle verifies updates with its own EdDSA key, separate from Apple signing. With SPM the tools live in `.build/artifacts/sparkle/Sparkle/bin/` (`generate_keys`, `sign_update`, `generate_appcast`): run `sign_update MyApp-1.0.0.dmg` per release and put the signature into `appcast.xml`, or let `generate_appcast` do both. To protect the feed as well as the archive, set `SUVerifyUpdateBeforeExtraction` and `SURequireSignedFeed` (2.9+), add `SURequireFeedBundleIdentifier` (2.11+, with `<sparkle:bundleIdentifier>` in the feed's channel), and set `SUAllowsPackageUpdates` to `NO` (2.11+) unless you ship `.pkg` updates: without a signed feed an old signed package can be replayed as a new update ([GHSA-gcjm-h3jh-p2vc](https://github.com/sparkle-project/Sparkle/security/advisories/GHSA-gcjm-h3jh-p2vc)). Turn signing requirements on only if you will not lose the EdDSA private key ([settings](https://sparkle-project.org/documentation/customization/)).
 
 ## `xcodebuild` signing traps
 
@@ -268,7 +270,7 @@ codesign -dv --verbose=4 build/MyApp.app 2>&1 | grep -E 'Authority|Signature|fla
 ## TCC, reinstalls and Gatekeeper
 
 - Switching a bundle between ad hoc and Developer ID changes its code identity: expect one more round of screen-recording/microphone prompts.
-- TCC keys off the code-signing identifier (the bundle ID, for a bundle; see the bare-CLI section above for non-bundled tools) + signature, not path - moving a signed `.app` keeps its grants.
+- TCC keys off the code-signing identifier (the bundle ID, for a bundle; see the bare-CLI section above for non-bundled tools) + signature, not path - moving a signed `.app` keeps its grants. A bare executable (a launchd agent, a CLI) has no bundle to key on: on macOS 27 `tccd` logged its real path as the responsible identity (observed), so a versioned install path makes each update ask again. Run it from a fixed path, as a real file rather than a symlink into a versioned directory.
 - Replacing an installed app with `rm -rf` + `cp -R` can leave TCC reporting "authorized" while delivering degraded data (capture starts, buffers are silent/empty). The user-side fix is toggling the permission off and on in System Settings > Privacy & Security. Prevent it: `killall MyApp` first, then `ditto` the new bundle over the old one, then `xattr -cr`. In dev scripts, `tccutil reset ScreenCapture com.example.myapp` gives a clean prompt instead of a stale grant.
 - `spctl -a -vv` reporting `rejected` / `Unnotarized Developer ID` for a local build is expected; Gatekeeper acts on the quarantine attribute, which `xattr -cr` clears.
 - `sudo spctl --purge` (new in macOS 27) drops Gatekeeper's policy scan cache entries for apps on volumes that are no longer mounted ("Requires root access", `man spctl`).

@@ -2,7 +2,7 @@
 
 Bridging SwiftUI and AppKit: representables, hosting SwiftUI views and scenes in AppKit, AppKit Liquid Glass, menus, pasteboard, workspace and panels, window access, and floating `NSPanel` HUDs.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every block typechecked with `swiftc -typecheck -swift-version 6` against the macOS 27.0 SDK, with and without `-default-isolation MainActor`; symbols checked in `SwiftUI.swiftinterface`, `AppKit.swiftinterface` and the AppKit headers; behavior notes checked against the macOS 27 / 27.2 release notes and Apple's [AppKit updates](https://developer.apple.com/documentation/updates/appkit). 2026-10-13: `NSHostingView` sizing and scene-bridging defaults re-read from Apple's docs; the hosting and menu-item blocks compiled through SIL at macOS 26 and 27 targets, with and without `-default-isolation MainActor`.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every block typechecked with `swiftc -typecheck -swift-version 6` against the macOS 27.0 SDK, with and without `-default-isolation MainActor`; symbols checked in `SwiftUI.swiftinterface`, `AppKit.swiftinterface` and the AppKit headers; behavior notes checked against the macOS 27 / 27.2 release notes and Apple's [AppKit updates](https://developer.apple.com/documentation/updates/appkit). 2026-10-13: `NSHostingView` sizing and scene-bridging defaults re-read from Apple's docs; the hosting and menu-item blocks compiled through SIL at macOS 26 and 27 targets, with and without `-default-isolation MainActor`. 2026-12-24: touch input read from Apple's article and the 27.3 headers.
 
 ## Contents
 - NSViewRepresentable
@@ -139,7 +139,9 @@ struct ZoomableCanvas: View {
 }
 ```
 
-macOS 27 gesture changes that affect custom `NSGestureRecognizer` subclasses: only the initially hit-tested view hierarchy activates recognizers until all gestures end (opt out per view with `NSView.exclusiveGestureBehavior` or app-wide with the `NSViewGestureRecognizerIsExclusive` Info.plist key); stuck gestures are cancelled automatically; and the base `location(in:)` now returns `.zero` - subclasses must override it.
+macOS 27 gesture changes that affect custom `NSGestureRecognizer` subclasses: only the initially hit-tested view hierarchy activates recognizers until all gestures end (opt out per view with `NSView.exclusiveGestureBehavior` or app-wide with the `NSViewGestureRecognizerIsExclusive` Info.plist key); stuck gestures are cancelled automatically; and the base `location(in:)` now returns `.zero` - subclasses must override it. New Xcode app projects set the key to `NO`.
+
+**Touch input (Macs with a touch display, Sidecar iPads).** AppKit emulates mouse events from a single finger, so `mouseDown` overrides keep working, but individual touches and multi-finger gestures reach only gesture recognizers. To add touch beside an existing tracking loop, attach an `NSPanGestureRecognizer` with `buttonMask = 0`. `NSScreen.touchCapabilities` tells you whether a screen has touch. From macOS 27.3 the system can claim three or more touches first; `NSWindow.disablesDirectTouchSystemGestures = true` opts a window out ([Adopting gesture recognizers](https://developer.apple.com/documentation/appkit/adopting-gesture-recognizers-in-your-app)).
 
 ## Hosting SwiftUI in AppKit (views, scenes, menus)
 

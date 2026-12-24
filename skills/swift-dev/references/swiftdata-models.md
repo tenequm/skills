@@ -156,7 +156,7 @@ final class Enrollment {
 - `#Unique<T>([\.a, \.b], [\.c])` declares several independent constraints.
 - Compound index order matters: `[\.courseID, \.enrolledAt]` serves "filter by course, sort by date", not the reverse. Index only what you filter and sort on.
 - Unique constraints are unsupported with CloudKit sync; a synced model cannot declare them.
-- There is no full-text index: `Schema.Index` has only `.binary` and `.rtree` (iOS 27.2 SDK), so text search is a substring predicate (`localizedStandardContains`, see #Predicate). Ranked search over a large history needs SQLite FTS5 or similar beside the store.
+- There is no full-text index: `Schema.Index` has only `.binary` and `.rtree` (iOS 27.3 SDK), so text search is a substring predicate (`localizedStandardContains`, see #Predicate). Ranked search over a large history needs SQLite FTS5 or similar beside the store.
 
 ## Relationships
 
@@ -240,7 +240,8 @@ import SwiftData
 | `$0.name.localizedStandardContains(term)` | Works - the default case- and diacritic-insensitive search |
 | `$0.name.starts(with: "Draft")` | Works |
 | `$0.name.lowercased().contains(x)` | Compile error: `The lowercased() function is not supported in this predicate` |
-| `$0.priority == .high` / `== Priority.high` | Compile error: `key path cannot refer to enum case 'high'` |
+| `$0.priority == .high` | Compile error: `Member access without an explicit base is not supported in this predicate` |
+| `$0.priority == Priority.high` | Compile error: `key path cannot refer to enum case 'high'` |
 | `$0.priority == high` with `let high = Priority.high` captured outside | Works |
 | `$0.dueDate != nil && $0.dueDate! < now` | Works |
 | `$0.dueDate.flatMap { $0 < now } ?? false` | Works |
