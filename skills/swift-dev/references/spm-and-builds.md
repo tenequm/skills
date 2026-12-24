@@ -2,7 +2,7 @@
 
 Package.swift on Swift 6.4, local packages for iOS and macOS apps, resources, plugins, macros, the Swift Build engine, `xcodebuild` basics, Xcode 27 build-breakers, and the macOS-only path of shipping an app straight from SwiftPM.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: built and tested scratch packages covering every manifest snippet (traits, resources, a remote dependency, ObjC target, strict settings, two executables), a build-tool plus command plugin, the `swift package init --type macro` template; assembled, ad-hoc signed and ran a `.app` from `swift build` output; checked flags with `swift build --help`, `swift build --help-hidden`, `swift test --help`, `swift package --help`, `xcodebuild -help`; compiled the conditional-compilation snippet through SIL (`swiftc -emit-sil`) for iOS and macOS; read `PackageDescription` and `PackagePlugin` interfaces; reproduced four of the five Xcode 27 build-breakers and checked all five against the [Xcode 27 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes); the agent-sandbox errors are quoted from two earlier Codex sandbox sessions, not reproduced. 2026-10-13: `ApproachableConcurrency` compiled against each of its two features' errors; `xcrun mcp-server` and `xctrace record` flags read from their `--help`; the `MetricManager` snippet compiled through SIL for iOS; the multiple-Xcode notes are from a multi-lane iOS project, not reproduced here. 2026-10-24: `xcrun mcp-server --help` re-read on Xcode 27.1; MCP tool changes from the Xcode 27 and 27.2 RC release notes.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: built and tested scratch packages covering every manifest snippet (traits, resources, a remote dependency, ObjC target, strict settings, two executables), a build-tool plus command plugin, the `swift package init --type macro` template; assembled, ad-hoc signed and ran a `.app` from `swift build` output; checked flags with `swift build --help`, `swift build --help-hidden`, `swift test --help`, `swift package --help`, `xcodebuild -help`; compiled the conditional-compilation snippet through SIL (`swiftc -emit-sil`) for iOS and macOS; read `PackageDescription` and `PackagePlugin` interfaces; reproduced four of the five Xcode 27 build-breakers and checked all five against the [Xcode 27 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes); the agent-sandbox errors are quoted from two earlier Codex sandbox sessions, not reproduced. 2026-10-13: `ApproachableConcurrency` compiled against each of its two features' errors; `xcrun mcp-server` and `xctrace record` flags read from their `--help`; the `MetricManager` snippet compiled through SIL for iOS; the multiple-Xcode notes are from a multi-lane iOS project, not reproduced here. 2026-10-24: `xcrun mcp-server --help` re-read on Xcode 27.1; MCP tool changes from the Xcode 27 and 27.2 RC release notes. 2026-12-24 (Xcode 27.3): a Time Profiler trace recorded and read with `xctrace toc`, `show` and `triage`; the `.aea` and Instruments changes from the 27.3 release notes.
 
 ## Contents
 - Package.swift on Swift 6.4
@@ -350,7 +350,7 @@ swift format lint --recursive --strict Sources Tests     # CI: --strict turns fi
 swift format dump-configuration > .swift-format          # start a config; without one the defaults apply
 ```
 
-An in-place run never fails a job, so CI runs `lint --strict`. Call the same binary in both places: a Homebrew `swift-format` earlier in `PATH` is a separate build (604.0.0 next to the toolchain's 6.4.4 on Xcode 27.2) and can disagree.
+An in-place run never fails a job, so CI runs `lint --strict`. Call the same binary in both places: a Homebrew `swift-format` earlier in `PATH` is a separate build (604.0.0 next to the toolchain's 6.4.4 on Xcode 27.3) and can disagree.
 
 ## CI and headless traps
 
@@ -387,9 +387,9 @@ xcodebuild -downloadComponent MetalToolchain
 **Several Xcodes on one Mac** (a beta next to the release, observed on a multi-lane iOS project):
 
 - Select per command with `DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer xcodebuild ...`; never `sudo xcode-select -s` in scripts - it switches every other shell and agent on the machine.
-- From Xcode 27.3 (beta) Xcode also ships as an Apple Encrypted Archive (`.aea`), extracted with `archiveutil extractXcodeAEA`; 27.3 is the last release offered as `.xip`, so install scripts built on `xip -x` need the new path ([Xcode 27.3 notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_3-release-notes)).
+- From Xcode 27.3 Xcode also ships as an Apple Encrypted Archive (`.aea`), extracted with `archiveutil extractXcodeAEA <file>`; 27.3 is the last release offered as `.xip`, so install scripts built on `xip -x` need the new path ([Xcode 27.3 notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_3-release-notes)).
 - There is one CoreSimulatorService per Mac. Do not drive simulators from two `DEVELOPER_DIR`s at the same time; finish one lane before the other touches a simulator.
-- Delete the derived-data or `build/` directory after switching Xcode: stale module caches from the other compiler fail in confusing ways.
+- Delete the derived-data or `build/` directory after switching Xcode: stale module caches from the other compiler fail in confusing ways. A bumped binary framework does the same on one Xcode (`file '...h' has been modified since the module file '...pcm' was built`, observed in five sessions): delete `Build/Intermediates.noindex/SwiftExplicitPrecompiledModules` and the module cache, or build into a fresh `-derivedDataPath`.
 - Seed a fresh checkout's resolved packages with an APFS clone (`cp -c -R <old>/build/SourcePackages build/`) to skip a full package fetch; the clone costs no disk until files diverge.
 
 Hosted CI (runner choice, flags that pay, the compilation cache and what not to cache) is in ci-github-actions.md.
@@ -423,9 +423,18 @@ xcodebuild build -scheme MyMacApp -destination 'platform=macOS'
 ### Xcode 27 tooling for agents and profiling
 
 - **Xcode MCP server.** Xcode exposes build, test, preview, debugger and build-setting tools over MCP; `mcpbridge` is the stdio entry point an agent configures. Xcode 27 adds a headless preview that runs without an open workspace: `sudo xcrun mcp-server enable` turns it on, `xcrun mcp-server status` (`--format json`) shows permissions and pending request ids, `sudo xcrun mcp-server approve <id> --always` (or `--for-24-hours`) / `deny <id>` answer requests, `sudo xcrun mcp-server allow-folder /path/to/Projects --always` (or `--for-24-hours`) pre-authorizes a directory tree, and `xcrun mcp-server open <project>` loads a workspace. `stop` ends the server, `sudo ... disable` turns headless mode off, `show-logs` dumps the agent activity log and prints its path, `sudo ... clear-permissions` drops all grants and `sudo ... reset-all` wipes permission state and kills the server (Xcode 27.1 `xcrun mcp-server --help`). `enable --unsafe-always-allow-all-agents` is for unattended machines only. Apple calls it an early preview whose settings may need an Xcode relaunch or reboot to apply.
-- **MCP tools.** `RenderPreview` renders preview groups and returns the preview's name and line (27.0); 27.2 lets it list and pick render destinations. 27.2 also has `GetCodeCoverage` (coverage from the latest test result, filterable by target or file): named in the 27.2 RC notes and present in the 27.2 (27B52) binaries, but absent from the final notes.
+- **MCP tools.** `RenderPreview` renders preview groups and returns the preview's name and line (27.0); 27.2 lets it list and pick render destinations. 27.2 also has `GetCodeCoverage` (coverage from the latest test result, filterable by target or file): not in Apple's final notes. 27.3 adds String Catalog tools, and `RenderPreview` can pick preview variants and take delayed snapshots of macOS previews.
 - **Agents inside Xcode 27.** Agents can boot simulators, install and launch apps, synthesize touches and take screenshots; plug-ins bundle skills (run as slash commands), MCP servers and ACP agent configurations; LLDB ships its own MCP server, `lldb-mcp` ([LLDB docs](https://lldb.llvm.org/use/mcp.html)).
 - **`xctrace` options from the CLI.** `xcrun xctrace record --template 'Time Profiler' --show-recording-options` prints an instrument's options as JSON; edit it and pass it back with `--recording-options <file>`, plus `--time-limit 30s --output run.trace --launch -- <cmd>` or `--attach <pid|name>`.
+- **Read a trace without Instruments (27.3).** Run on a recorded Time Profiler trace:
+  ```bash
+  xcrun xctrace toc run.trace                                         # track and detail names for the commands below
+  xcrun xctrace show run.trace --track 'Time Profiler' --calltree Profile --top-functions
+  xcrun xctrace show run.trace --track 'Time Profiler' --calltree Profile    # IDs such as 12320:5 ...
+  xcrun xctrace show run.trace --track 'Time Profiler' --calltree Profile --source 12320:5   # ... annotate their source
+  xcrun xctrace triage run.trace --style hangs --format markdown      # needs the Hangs and Time Profiler instruments
+  ```
+  `--style` is mandatory for `triage`. `show --object-graph` prints graphs such as the SwiftUI cause-and-effect graph or the Swift Tasks task forest (from its help, not run). 27.3 drops the View Body and View Properties instruments; use the SwiftUI instrument.
 - **MetricKit, Swift-first (iOS 27 / macOS 27).** `MetricManager()` exposes `metricReports` and `diagnosticReports` as async sequences - the Swift alternative to an `MXMetricManager` subscriber:
 
 ```swift

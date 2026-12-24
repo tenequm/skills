@@ -2,7 +2,7 @@
 
 Swift Testing and XCTest for iOS and macOS code: the test API, its compiler traps, running logic tests without a simulator, UI tests, and the `swift test` / `xcodebuild test` surface.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every Swift Testing snippet compiled and ran under `swift test` in a scratch package (17 tests incl. exit test, attachments, warnings, cancellation, confirmations, known issues); the `.init` trap reproduced verbatim; a 10-test logic package from a voice-call app run with `swift test` (cold and warm timings below); a scratch XcodeGen iOS app with a Swift Testing unit target and an XCUITest target run on an iOS 27.0 simulator; the same package tests run on the simulator through `xcodebuild`; image attachments, the macOS UI test and the polling helper compiled through SIL (`swiftc -emit-sil`) against both SDKs; interop modes exercised with `SWIFT_TESTING_XCTEST_INTEROP_MODE`. 2026-10-13: re-ran the `.init` trap with and without a second public initializer and the `strict`/empty interop modes under `swift test`; `xcodebuild` timeout flags from `xcodebuild -help`; the AppIntentsTesting API read from its 27.0 `.swiftinterface`; the Simulator toolkit and the UI-test stalls observed in a voice-call app's UI-test suite on the iOS 27.0 Simulator. 2026-10-24 (Xcode 27.1): the custom-trait block run under `swift test`; the interop default re-run at tools versions 6.2 and 6.4; `confirmation(expectedCount: ...5)` compiled to confirm the error. 2026-11-18 (Xcode 27, iOS 27 Simulator): the missing notification grant in `simctl privacy`, `XCUIProtectedResource` and `devicectl device settings`, and a zero-match `-only-testing:` run exiting 0. 2026-11-19 (Xcode 27.2): `-collect-test-diagnostics`, `xcresulttool get test-results` / `export attachments`, `swift test --debugger` and `swift build --build-tests` from their `--help`; the XcodeGen scheme capture keys from ProjectSpec 2.48.0; the Simulator speed, launch-stall and notification-grant findings observed in an XcodeGen iOS app's UI-test suite on the iOS 27.2 Simulator.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every Swift Testing snippet compiled and ran under `swift test` in a scratch package (17 tests incl. exit test, attachments, warnings, cancellation, confirmations, known issues); the `.init` trap reproduced verbatim; a 10-test logic package from a voice-call app run with `swift test` (cold and warm timings below); a scratch XcodeGen iOS app with a Swift Testing unit target and an XCUITest target run on an iOS 27.0 simulator; the same package tests run on the simulator through `xcodebuild`; image attachments, the macOS UI test and the polling helper compiled through SIL (`swiftc -emit-sil`) against both SDKs; interop modes exercised with `SWIFT_TESTING_XCTEST_INTEROP_MODE`. 2026-10-13: re-ran the `.init` trap with and without a second public initializer and the `strict`/empty interop modes under `swift test`; `xcodebuild` timeout flags from `xcodebuild -help`; the AppIntentsTesting API read from its 27.0 `.swiftinterface`; the Simulator toolkit and the UI-test stalls observed in a voice-call app's UI-test suite on the iOS 27.0 Simulator. 2026-10-24 (Xcode 27.1): the custom-trait block run under `swift test`; the interop default re-run at tools versions 6.2 and 6.4; `confirmation(expectedCount: ...5)` compiled to confirm the error. 2026-11-18 (Xcode 27, iOS 27 Simulator): the missing notification grant in `simctl privacy`, `XCUIProtectedResource` and `devicectl device settings`, and a zero-match `-only-testing:` run exiting 0. 2026-11-19 (Xcode 27.2): `-collect-test-diagnostics`, `xcresulttool get test-results` / `export attachments`, `swift test --debugger` and `swift build --build-tests` from their `--help`; the XcodeGen scheme capture keys from ProjectSpec 2.48.0; the Simulator speed, launch-stall and notification-grant findings observed in an XcodeGen iOS app's UI-test suite on the iOS 27.2 Simulator. 2026-12-24 (Xcode 27.3): a UI-test bundle mixing Swift Testing and XCTest run on the iOS 27.2 and 27.3 Simulators, including the selector and failed-operation behavior; `XCUIHinge` read from its header.
 
 ## Contents
 - Swift Testing essentials
@@ -22,7 +22,7 @@ Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: ever
 
 ## Swift Testing essentials
 
-Swift Testing ships in the toolchain; use it for all new unit tests. XCTest remains for UI tests and performance (`measure`) tests through Xcode 27.2 (Xcode 27.3 beta adds UI tests written in Swift Testing, see UI testing). Both can live in one target.
+Swift Testing ships in the toolchain; use it for all new unit tests. XCTest remains for performance (`measure`) tests and for UI tests on Xcode 27.2 and earlier; from Xcode 27.3 UI tests can be written in Swift Testing (see UI testing). Both can live in one target.
 
 | XCTest | Swift Testing |
 |---|---|
@@ -451,7 +451,41 @@ Never set `none`. Migrate assertions as you touch tests:
 
 ## UI testing
 
-UI tests use XCTest (`XCUIApplication`) through Xcode 27.2; the UI-test API is its own framework, `XCUIAutomation`, which `import XCTest` brings in. Xcode 27.3 (beta) adds UI tests written in Swift Testing with `XCUIAutomation`, and `XCUIHinge` for iPhone Duo hinge angles ([Xcode 27.3 notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_3-release-notes)). On iOS use `tap()`, on macOS `click()`. Prefer `accessibilityIdentifier` over visible text for lookups.
+The UI-test API is its own framework, `XCUIAutomation`. From Xcode 27.3 a UI test can be a Swift Testing test ([notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_3-release-notes)); on 27.2 and earlier use XCTest, which brings the framework in. On iOS use `tap()`, on macOS `click()`. Prefer `accessibilityIdentifier` over visible text for lookups.
+
+```swift
+import Testing
+import UIKit
+import XCUIAutomation
+
+@MainActor
+struct TinyUITests {
+    let app = XCUIApplication()
+
+    init() { // runs before every test: each one gets a fresh launch
+        app.launchArguments = ["--ui-test-mode"]
+        app.launch()
+    }
+
+    @Test func addIncrementsCount() throws {
+        defer { app.terminate() }
+        let add = app.buttons["Add"]
+        try #require(add.waitForExistence(timeout: 10)) // stops the test here (see below)
+        add.tap()
+        #expect(app.staticTexts["countLabel"].wait(for: \.label, toEqual: "Count 1", timeout: 5))
+        Attachment.record(app.screenshot().image, named: "count", as: .png)
+    }
+}
+```
+
+- Same target type as before, and XCTest and Swift Testing UI tests run side by side in one bundle (both run on Xcode 27.3).
+- `@MainActor` is required: without it the `app` property fails with `main actor-isolated default value in a nonisolated context`.
+- **Select a method with its parentheses**: `-only-testing:AppUITests/TinyUITests/addIncrementsCount()`. Without `()` the selector matches nothing and `xcodebuild` still exits 0 (reproduced).
+- **Guard operations with `#require`.** Apple's [guide](https://developer.apple.com/documentation/xcode/adding-tests-to-your-xcode-project) says a failed operation, such as tapping a missing element, ends the test at once and relaunches the runner. Observed on Xcode 27.3 (iOS 27.2 and 27.3 Simulators): the issue was recorded, the rest of the test body still ran, and after the last test Xcode restarted the runner and ran the tests after the failed one a second time. Keep global state free of side effects.
+- **End each test with `app.terminate()`.** On a heavily loaded Mac, 4 of 12 launches over a still-running copy left the app unusable, with every query failing at once; terminating at the end of each test gave 12 of 12 (measured, iOS 27.3 Simulator). Calling `terminate()` right before `launch()` did not help. Relaunching 12 times inside one XCTest method did not show the problem.
+- `XCUIDevice.shared.hinge` is an `XCUIHinge?` (`nil` on phones without one) whose `angle`, in radians, folds an iPhone Duo. On a physical phone a test cannot open a closed hinge.
+
+The XCTest form, for Xcode 27.2 and earlier:
 
 ```swift
 import XCTest
@@ -519,6 +553,7 @@ final class SimulatorChecks: XCTestCase {
 }
 ```
 
+- **App Intents lookups fail at first on a new Simulator** (observed): `AppIntentsServicesMetadataErrorDomain Code=400 "<bundle id> is not present"` until iOS has registered the app's metadata. Retry the lookup for up to 60 s; 15 s was not enough.
 - **AppIntentsTesting** (Xcode 27, iOS/macOS 27; WWDC26 session 295) runs intents, entity queries and enums out of process from a UI-test bundle: `IntentDefinitions(bundleIdentifier:)` exposes `intents`, `entities` and `enums` by type name, and `makeIntent()` / `run()` perform it as the system would.
 - **The Simulator's lock is cosmetic**: the Lock Screen shows, but protected data never goes away - `UIApplication.isProtectedDataAvailable` stays `true` - so file protection, Keychain accessibility classes and `.requiresLocalDeviceAuthentication` still need a phone.
 - **Element queries into the Lock Screen hang** on its ticking clock; check a Live Activity there with `XCUIScreen.main.screenshot()`. Settings > Action Button's shortcut tile is a remote view: queries see its label, but only a coordinate tap (`element.coordinate(withNormalizedOffset:).tap()`) selects it.
@@ -541,11 +576,11 @@ final class SimulatorChecks: XCTestCase {
   ```
   Building once and running one test per invocation keeps a hang to one test; run one test at a time per simulator. `-collect-test-diagnostics never` turns off the verbose post-failure collection (`on-failure` by default, "like a sysdiagnose"); with it off, failing runs stopped stalling (observed). `timeout` still covers runs that hang after a pass.
 - **Reuse the test build locally**, not only in CI: key the build products on `git rev-parse HEAD`, `git diff --binary HEAD`, the untracked files and `xcrun --show-sdk-build-version --sdk iphonesimulator`; rebuild on a mismatch, otherwise go straight to `test-without-building`. Measured on an XcodeGen iOS app: app tests 84 s cold, 16 s on an unchanged tree. Iterate with `swift test` and single test methods; run whole classes and the full gate once at the end.
-- **A `-only-testing:` selector that matches nothing passes**: `xcodebuild` exits 0 and prints `Test Suite 'Selected tests' passed`, having run no test. Typical causes: a wrapper script that prepends the test target itself (the selector becomes `Target/Target/Class`), or a bare class name parsed as a method. Use `Target/Class` or `Target/Class/testMethod`, and fail the run unless the log shows at least one `Test Case '-[...]' passed` line (or `Executed N tests` with N > 0):
+- **A `-only-testing:` selector that matches nothing passes**: `xcodebuild` exits 0 and prints `Test Suite 'Selected tests' passed`, having run no test. Typical causes: a wrapper script that prepends the test target itself (the selector becomes `Target/Target/Class`), or a bare class name parsed as a method. Use `Target/Class` or `Target/Class/testMethod`, and for Swift Testing `Target/Suite/test()`. For XCTest, fail the run unless the log shows at least one `Test Case '-[...]' passed` line (or `Executed N tests` with N > 0):
   ```bash
   rg -q "Test Case '-\[.+\]' passed" test.log || { echo "selector matched no tests" >&2; exit 1; }
   ```
-  `Executed N tests` counts XCTest only (a Swift Testing target reads `Executed 0 tests` next to its own `Test run with 1 test ... passed`), and `xcodebuild -quiet` prints none of these lines - with `-quiet`, guard on the result bundle's `totalTestCount` (below).
+  `Executed N tests` counts XCTest only (a Swift Testing target reads `Executed 0 tests` next to its own `Test run with 1 test ... passed`), and `xcodebuild -quiet` prints none of these lines - for Swift Testing, mixed bundles and `-quiet`, require the result bundle's `totalTestCount` to be above 0 instead (below).
 - **Environment**: `TEST_RUNNER_<NAME>` variables in `xcodebuild`'s environment reach the UI-test runner as `<NAME>` (pass them on to the app through `XCUIApplication.launchEnvironment`).
 - **`.xcresult` bundles and build attachments capture the test runner's environment** (observed: credentials passed by env turned up in ignored build artifacts). Write result bundles to a temp dir and delete them, and keep real secrets out of the env of test runs you archive.
 - **Flakes**: a polling helper misses short transient states (one about 2 s long was missed) - read the label right after the tap that causes it. Anchor drags to an element's coordinate, not a fraction of the screen. Before blaming the app, rerun the test N times with per-run logs.
@@ -591,6 +626,8 @@ until /usr/bin/shlock -f /tmp/myapp-hw-tests.lock -p $$; do sleep 5; done   # wr
 trap 'rm -f /tmp/myapp-hw-tests.lock' EXIT INT TERM
 swift test --filter HardwareTests
 ```
+
+UI tests of a Mac app need Automation Mode, which asks for authentication. On your own CI Mac log in as an administrator and run `automationmodetool enable-automationmode-without-authentication` once; it persists across restarts. From macOS 27.3 it no longer reads the password from standard input, so scripts that piped one in stop working ([macOS 27.3 notes](https://developer.apple.com/documentation/macos-release-notes/macos-27_3-release-notes), 173706149).
 
 TCC attributes a test process's permission check to the responsible process - the app hosting the shell (the terminal or multiplexer) for `swift test` started there - so a grant made to the shipped app does not cover the test run (observed). A host app that moves to a new bundle identity (a rename, a different build) is a new app to TCC and loses its old grants.
 
