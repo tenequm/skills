@@ -2,10 +2,10 @@
 name: go-dev
 description: Opinionated Go setup with golangci-lint v2, gofumpt, gotestsum, golang-migrate, and just. Use when starting a Go project, configuring lint, format, test, coverage or CI, writing a Justfile, wiring migrations, or leaving a Makefile workflow.
 metadata:
-  version: "0.11.0"
+  version: "0.12.0"
   categories: "development"
   topics: "go, golangci-lint, gofumpt, testing, just"
-  upstream: "go@1.27.5, golangci-lint@v2.16.0, gofumpt@v0.12.0, gotestsum@v1.13.0, golang-migrate@v4.20.1, just@1.59.0, lefthook@v2.3.2"
+  upstream: "go@1.27.5, golangci-lint@v2.16.0, gofumpt@v0.12.0, gotestsum@v1.13.0, golang-migrate@v4.20.1, just@1.60.0, lefthook@v2.3.3"
   openclaw:
     homepage: https://github.com/tenequm/skills/tree/main/skills/go-dev
     emoji: "🐹"
@@ -36,11 +36,11 @@ Not for a fork that regularly merges from upstream: replacing its Makefile and r
 | **golangci-lint** | v2.16+ | Meta-linter (100+ linters + formatters) | gofmt, govet, staticcheck, errcheck run separately |
 | **gofumpt** | v0.12+ | Strict formatter, run inside golangci-lint | gofmt |
 | **gotestsum** | v1.13+ | Test runner with readable output, watch mode, JUnit XML | Raw `go test` |
-| **just** | 1.59+ | Task runner | Makefile |
+| **just** | 1.60+ | Task runner | Makefile |
 | **golang-migrate** | v4.20+ | DB migrations (CLI + library + `embed.FS`) | Manual SQL scripts |
 | **lefthook** | v2.3+ | Git hooks (single binary) | pre-commit (Python) |
 
-**Version floors are load-bearing.** golangci-lint "supports Go versions lower or equal to the Go version used to compile it", and a Go patch can move the floor: v2.13.2 fails on go1.27.3 with `export data version 5 is greater than maximum supported version 4` as a `typecheck` issue on every stdlib import. v2.14.0 and later load every 1.27 patch through go1.27.5. gofumpt v0.12.0 "requires Go 1.26 or later"; lefthook's `go install` needs go1.27.4, and `go get -tool` of it raises your module's `go` line to `1.27.4`.
+**Version floors are load-bearing.** golangci-lint "supports Go versions lower or equal to the Go version used to compile it", and a Go patch can move the floor: v2.13.2 fails from go1.27.2 on with `export data version 5 is greater than maximum supported version 4` as a `typecheck` issue on every stdlib import. v2.14.0 and v2.15.0 load that code, but their type-aware revive rules silently report nothing on it; use v2.16.0. gofumpt v0.12.0 "requires Go 1.26 or later"; lefthook's `go install` needs go1.27.4, and `go get -tool` of it raises your module's `go` line to `1.27.4`.
 
 ## Quick Start: New Project
 
@@ -48,6 +48,7 @@ Not for a fork that regularly merges from upstream: replacing its Makefile and r
 # 1. Create module
 mkdir myapp && cd myapp
 go mod init github.com/yourorg/myapp
+go mod edit -go=1.26.0 -toolchain=go1.27.5   # init writes `go 1.27.5`, which fails the oldstable CI leg
 
 # 2. Scaffold directories
 mkdir -p cmd/myapp internal migrations
@@ -69,9 +70,9 @@ go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.
 
 - **golangci-lint stays a pinned binary.** Upstream: "Using `go install`/`go get`, \"tools pattern\", and `tool` command/directives installations aren't guaranteed to work. We recommend using binary installation." Every tool directive shares your module graph and can upgrade your dependencies, so keep the tool set small and add tools one at a time.
 - **`go get -tool` tracks; `go tool` runs.** The directive puts nothing on PATH: call `go tool <name>`, or run `go install tool` once. `go tool` resolves against the current directory's module unless a `go.work` covers it.
-- **`go mod init` under 1.N writes `go 1.(N-1).0`.** Bump the directive deliberately.
+- **`go mod init` writes the full local version** (`go 1.27.5`), the minimum for everyone who builds or imports the module. Set it deliberately: the previous minor by default, `1.27.0` once you use 1.27 language features (then drop `oldstable` from CI).
 - **Pin the toolchain once per repo.** The `toolchain go1.27.5` line in `go.mod` is a floor, not a pin - a newer local `go` wins - so also `export GOTOOLCHAIN := "go1.27.5"` at the top of the Justfile. Keep it at the current patch: it decides which `go` govulncheck judges stdlib advisories against.
-- **A Go bump moves every version site in one change:** each `go.mod`, the Dockerfile `FROM` tag and digest, CI's `go-version`, mise or `.tool-versions`, and the Justfile. Diff `go list -f '{{.DefaultGODEBUG}}' ./cmd/app` before and after to see which runtime defaults flip, then run `go fix ./...`.
+- **A Go bump moves every version site in one change:** each `go.mod`, the Dockerfile `FROM` tag and digest, CI's `go-version`, mise or `.tool-versions`, and the Justfile. Diff `go list -f '{{.DefaultGODEBUG}}' ./cmd/app` before and after to see which runtime defaults flip, then run `go fix -omitzero=false ./...` (on 1.27 the `omitzero` fixer deletes `omitempty` tags).
 
 Details, including the Go 1.27 upgrade notes, are in the [Go Toolchain Reference](references/go-toolchain-reference.md).
 
@@ -151,6 +152,12 @@ linters:
           disabled: true
         - name: max-public-structs
           disabled: true
+        # Flags every fmt.Println; errcheck covers the errors that matter.
+        - name: unhandled-error
+          disabled: true
+    modernize:
+      disable:
+        - omitzero   # changes JSON output, and passes under --fix while CI fails
     nolintlint:
       require-explanation: true   # both default to false
       require-specific: true
@@ -199,7 +206,7 @@ output:
   show-stats: true
 ```
 
-- **The revive overrides are deliberate.** `confusing-results` and `nonamedreturns` together leave a same-typed result pair no passing form. The six threshold rules run at their defaults under `enable-all-rules`, so `os.Exit(1)` (add-constant), an 81-column line or a sixth exported struct would fail a new project; `gocritic`, `nestif` and `dupl` cover complexity.
+- **The revive overrides are deliberate.** `confusing-results` and `nonamedreturns` together leave a same-typed result pair no passing form. The six threshold rules run at their defaults under `enable-all-rules`, so `os.Exit(1)` (add-constant), an 81-column line or a sixth exported struct would fail a new project; `gocritic`, `nestif` and `dupl` cover complexity. On go1.27.2 and later `unhandled-error` fires only from v2.16.0 on.
 - **`err113`'s passing form** is a package-level sentinel wrapped with detail - `var errNotFound = errors.New("not found")`, returned as `fmt.Errorf("%w: %s", errNotFound, id)` - in tests too, since the `_test.go` rule does not exclude it.
 - **List every build tag in `run.build-tags`**, and drop standalone `go vet` recipes: `govet` runs inside lint over the tagged files too.
 - **Repo rules belong here**, as `depguard` and `forbidigo` settings, not shell checks.
@@ -319,7 +326,7 @@ clean:
     rm -f {{ binary }} coverage.out
 ```
 
-- **One gate verb.** `check` is the only command a developer, a hook or an agent runs, so nobody guesses. `golangci-lint run` also runs the formatters, and `--fix` applies both, so one `lint` recipe replaces `fmt`, `fmt-check` and `lint-fix`. `fix` repairs what it can locally (still exiting 1 on the rest) and changes nothing under `CI=true`; in CI, follow `just check` with `git diff --exit-code`. Large repos split it into a staged-only fixing `check` and a whole-repo, verify-only `check-ci`.
+- **One gate verb.** `check` is the only command a developer, a hook or an agent runs, so nobody guesses. `golangci-lint run` also runs the formatters, and `--fix` applies both, so one `lint` recipe replaces `fmt`, `fmt-check` and `lint-fix`. `fix` repairs what it can locally (still exiting 1 on the rest) and changes nothing under `CI=true`; a `--fix` run that warns `Changes related to ... are skipped` can still exit 0, so rerun it with `CI=true`. In CI, follow `just check` with `git diff --exit-code`. Large repos split it into a staged-only fixing `check` and a whole-repo, verify-only `check-ci`.
 - **`check` leaves out `vuln`:** govulncheck calls the network, so an advisory database update could turn the gate red on an unrelated change. Run it as its own CI job.
 - **`test` passes arguments through `[positional-arguments]` and `"$@"`.** With `{{ args }}`, `just test -run 'TestA|TestB' ./pkg` pipes into a command named `TestB` (exit 127).
 - **No recipe passes `-count=1`:** the test cache already reruns exactly the affected packages. Keep `-count=1` for deliberate fresh runs.
@@ -330,7 +337,7 @@ Recipe traps, the staged-only `check` variant, `-trimpath` cache sharing and `ju
 ## Lefthook Config
 
 ```bash
-go install github.com/evilmartians/lefthook/v2@v2.3.2   # needs go1.27.4+
+go install github.com/evilmartians/lefthook/v2@v2.3.3   # needs go1.27.4+
 lefthook install
 ```
 
@@ -399,7 +406,7 @@ myapp/
 ## Footguns
 
 - **A stale lint cache invents issues** - files that no longer exist, or nolintlint calling a load-bearing `//nolint` unused. Upgrade past v2.14.0 first, prove it with `GL_DEBUG=nolint_filter`, and give each worktree and each build target its own absolute `GOLANGCI_LINT_CACHE`.
-- **Concurrent golangci-lint runs fail rather than queue** (`parallel golangci-lint is running`): the lock is one file in the system temp dir. Set `run.allow-parallel-runners: true` once caches are per worktree.
+- **Concurrent golangci-lint runs fail rather than queue** (`parallel golangci-lint is running`): the lock is one file in the system temp dir. Set `run.allow-parallel-runners: true` once caches are per worktree, or `allow-serial-runners: true` to queue runs in one checkout.
 - **Two formatters on one gate disagree.** Standalone `gofumpt -w` and golangci-lint's bundled gofumpt drift whenever gofumpt releases first; fix and gate with `golangci-lint run`.
 - **A pinned linter older than the toolchain fails outright**, often first as `additional properties ... not allowed` from `config verify`, or as `export data version` typecheck errors. Bump the CI pin and local install together.
 - **Agent sandboxes fail in the build cache, not your code:** `[setup failed]` with `operation not permitted`, `httptest` bind errors, or golangci-lint exit 5 `no go files to analyze` - do not run `go mod tidy`. Point `GOCACHE` and `GOLANGCI_LINT_CACHE` at one persistent writable absolute directory.
@@ -428,7 +435,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod   # honours the `toolchain` line
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v9   # v10.0.0 has no moving `v10` tag
         with:
           version: v2.16
 
@@ -461,7 +468,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
       - run: govulncheck -test -tags=integration ./...
 ```
 
@@ -487,6 +494,8 @@ golangci-lint run --fix ./...
 
 # 4. Copy the Justfile and lefthook.yml templates above, then: just check
 ```
+
+Start a large codebase on the reference's Minimal linter set: the template above is tuned for new code.
 
 For incremental adoption use `only-new-issues: true` in the action, or `--new-from-merge-base=main` locally. After every toolchain or linter bump, triage with `--max-same-issues=0 --max-issues-per-linter=0` before fixing or disabling anything.
 

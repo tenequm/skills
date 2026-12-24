@@ -1,6 +1,6 @@
 # Justfile Reference for Go Projects
 
-`just` is a command runner (not a build system). It runs recipes defined in a `Justfile`. Latest: **1.59.0** (2026-10-14). 1.59.0 has one breaking change - "Require unicode paths" - so a current, home, config, runtime or temp directory that is not valid UTF-8 is now a hard error (`current directory is not valid unicode`) rather than a lossy conversion.
+`just` is a command runner (not a build system). It runs recipes defined in a `Justfile`. Latest: **1.60.0** (2026-12-20). Since 1.59.0 ("Require unicode paths") a current, home, config, runtime or temp directory that is not valid UTF-8 is now a hard error (`current directory is not valid unicode`) rather than a lossy conversion.
 
 ## Installation
 
@@ -122,6 +122,11 @@ migrate-up:
 build-static:
     go build -o myapp ./cmd/myapp
 
+# Load an env file for this recipe only (1.60.0+); a missing file is an error
+[dotenv(path='.env.test')]
+test-env:
+    go test -tags=integration ./...
+
 # Run this recipe's dependencies concurrently
 [parallel]
 check-all: lint test vuln
@@ -149,7 +154,7 @@ deploy env='staging':
     ./scripts/deploy.sh {{ env }}
 ```
 
-Invoke as `just deploy --environment prod` instead of `just deploy prod`.
+Invoke as `just deploy --environment prod` instead of `just deploy prod`. Since 1.60.0 `just deploy --help` prints that recipe's options; a recipe without `[arg(...)]` options still receives `--help` as an ordinary argument.
 
 ## Settings
 
@@ -165,7 +170,7 @@ set dotenv-required               # Fail if the env file is missing
 set dotenv-override               # .env wins over the ambient environment
 set working-directory := "backend"  # Default dir for every recipe
 set indentation := "    "         # Indentation --fmt/--dump write (validates nothing)
-set minimum-version := "1.59.0"   # Error if `just` is older than this
+set minimum-version := "1.60.0"   # Error if `just` is older than this
 set script-interpreter := ["bash", "-euo", "pipefail"]  # Default for [script] recipes
 set fallback                      # Search parent directories for a recipe
 set no-exit-message               # Suppress just's own error line on failure
@@ -174,13 +179,15 @@ set default-script                # Recipes default to script mode instead of sh
 set default-list                  # Bare `just` lists recipes instead of running the default
 ```
 
-This is a catalog, not a copy-pasteable header - `dotenv-command` and `dotenv-load` are mutually exclusive, and `just` rejects a file setting both.
+This is a catalog, not a copy-pasteable header - `dotenv-command` cannot be combined with `dotenv-load`, `dotenv-path`, `dotenv-filename` or `dotenv-required`, and `just` rejects a file that does.
 
 `set default-list` (1.52.0) - "List recipes instead of running the default recipe." - can replace the `[private] default: @just --list --unsorted` recipe used below, but the setting has no `--unsorted` counterpart, so a bare `just` lists alphabetically. Keep the recipe when declaration order matters.
 
 Write boolean settings bare (`set dotenv-load`, `set export`): `just --fmt` rewrites `set x := true` to that form, so a Justfile written the long way fails `just --fmt --check`.
 
-**`just --fmt` in 1.59.0 deletes a trailing comment on a recipe or attribute line**, so `just --fmt --check` fails on any Justfile that has one (fixed on master - [casey/just#3775](https://github.com/casey/just/pull/3775) for recipe lines, [#3776](https://github.com/casey/just/pull/3776) for attribute lines - both unreleased). Put comments on their own line above.
+**`.env` syntax is stricter since 1.60.0**, which replaced the dotenv parser: "The recursive descent parser is in some cases stricter, so environment files which were accepted may now be rejected." The case to look for is a password with `$`: `A=pa$$word` loaded silently as `pa` on 1.59.0 and now stops every recipe with `invalid variable substitution`. Single-quote any value containing `$` (`A='pa$$word'`); a plain `DATABASE_URL=postgres://u:p@h:5432/db?a=b&x=1` needs no quotes. `${NAME:-default}` now works.
+
+**`just --fmt` keeps trailing comments since 1.60.0** ([casey/just#3775](https://github.com/casey/just/pull/3775), [#3776](https://github.com/casey/just/pull/3776)); 1.59.0 deleted them from recipe and attribute lines. It still collapses the spaces before one, so aligned comments fail `just --fmt --check`.
 
 `set minimum-version` (1.55.0+) is worth adding to any Justfile that uses recent attributes: without it, an older `just` fails with a confusing parse error instead of a version message. A `just` older than 1.55.0 does not know the setting either, so it still gets a parse error - just a more obvious one.
 
@@ -484,7 +491,7 @@ just --fmt --check     # Exit non-zero if the Justfile is not formatted (CI gate
 just --jobs 4          # Cap parallelism for [parallel] dependencies
 ```
 
-`just --fmt --check` is a natural addition to the `check` recipe - "Run `--fmt` in 'check' mode. Exits with 0 if justfile is formatted correctly." Gate on it only with one pinned `just` version for developers and CI: "Note that formatting is not covered by any backwards compatibility guarantee and is subject to change from time to time." 1.58.0 itself changed the output ("Surround interoplation expressions with spaces when formatting", sic), so the same file can pass the check under one version and fail it under the next. `set minimum-version` is only a floor, not a pin.
+`just --fmt --check` is a natural addition to the `check` recipe - "Run `--fmt` or `--fmt-files` in 'check' mode. Exits with 0 if justfile is formatted correctly." Gate on it only with one pinned `just` version for developers and CI: "Note that formatting is not covered by any backwards compatibility guarantee and is subject to change from time to time." 1.58.0 itself changed the output ("Surround interoplation expressions with spaces when formatting", sic), so the same file can pass the check under one version and fail it under the next. `set minimum-version` is only a floor, not a pin.
 
 ## Go Tooling Traps in Recipes
 
@@ -503,7 +510,7 @@ Under a `go.work` workspace the trap disappears - "In workspace mode, you can us
 
 **Fail fast on a missing tool with `require()`** (1.39.0) - it returns the executable's full path "or halt[s] with an error if no executable with `name` exists". Call it inside the recipe body, `{{ require("golangci-lint") }} run ./...`, so only that recipe fails; a top-level `tool := require(...)` assignment is evaluated for every recipe. The error names the missing binary instead of a bare `exit 127`.
 
-**A version-manager shim is a fourth install path**, alongside binary, Homebrew, and `go install`. If a tool is on PATH via mise, asdf, or similar and no version is pinned for the project, the recipe fails inside the shim rather than in the tool - `mise ERROR No version is set for shim: golangci-lint` - which reads like a Justfile bug. Pin the tool version in the version manager's config, or call an absolute path. just's master manual (a mise section added after 1.59.0, [#3751](https://github.com/casey/just/pull/3751)) gives the fix - `set dotenv-command := 'mise env'` plus `set dotenv-override`, which "is required, since `mise env` returns a value for the `PATH` variable, which is always already set". It adds "In non-interactive environments, `mise trust` should be run first." and notes that "`mise env` does not install missing tools", hence `set dotenv-command := 'mise install -q && mise env'`. `dotenv-command` cannot be combined with the template's `set dotenv-load`, so pick one. mise has a second trap: it sets `GOBIN` per Go version, so `go install` writes into that version's own install directory, and every installed tool (gotestsum, govulncheck) vanishes from `PATH` when mise switches Go - a hook then fails with `exit 127`. Run such tools as `go tool <name>`, or reinstall them at their pinned version (never `@latest`) after every Go bump.
+**A version-manager shim is a fourth install path**, alongside binary, Homebrew, and `go install`. If a tool is on PATH via mise, asdf, or similar and no version is pinned for the project, the recipe fails inside the shim rather than in the tool - `mise ERROR No version is set for shim: golangci-lint` - which reads like a Justfile bug. Pin the tool version in the version manager's config, or call an absolute path. just's manual gives the fix - `set dotenv-command := 'mise env'` plus `set dotenv-override`, which "is required, since `mise env` returns a value for the `PATH` variable, which is always already set". It adds "In non-interactive environments, `mise trust` should be run first." and notes that "`mise env` does not install missing tools", hence `set dotenv-command := 'mise install -q && mise env'`. Drop the template's `set dotenv-load` when you do this. mise has a second trap: it sets `GOBIN` per Go version, so `go install` writes into that version's own install directory, and every installed tool (gotestsum, govulncheck) vanishes from `PATH` when mise switches Go - a hook then fails with `exit 127`. Run such tools as `go tool <name>`, or reinstall them at their pinned version (never `@latest`) after every Go bump.
 
 **One `GOTOOLCHAIN` for every recipe.** The `toolchain` line in `go.mod` is a floor, so a newer local `go` silently runs the gates on a different toolchain than CI (JSON error text, linter export-data floors, stdlib advisories all differ). `export GOTOOLCHAIN := "go1.27.5"` at the top of the Justfile pins every recipe in one place; bump it with `go.mod` and CI. To reproduce an older CI lint pin exactly, build that golangci-lint under CI's Go into a scratch `GOBIN` (`GOBIN=$tmp/bin GOTOOLCHAIN=go1.27.5 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0`) rather than adding it to `go.mod`.
 
@@ -536,7 +543,7 @@ Surface worth knowing about, none of it needed for the Justfile above:
 |---------|--------------|
 | Agent skill | just ships its own: "A skill for agents is available in [skills/just] and may be installed manually or with `npx skills add casey/just --global`" |
 | `just-lsp` / `just-mcp` | An LSP server, and an MCP adapter - "just-mcp provides a model context protocol adapter to allow LLMs to query the contents of justfiles and run recipes" |
-| `[cache]` (1.54.0) | "Skip recipe invocations when a matching entry exists in the cache." Needs `set unstable` - "The `[cache]` attribute may only be used with script recipes and is currently unstable." 1.59.0 added `[cache(environment = EXPRESSION)]` to fold environment variables into the cache key. State lives in "a directory named `.justcache` alongside the `justfile`" that "should not be committed" - gitignore it; `just --clean` removes it |
+| `[cache]` (1.54.0) | "Skip recipe invocations when a matching entry exists in the cache." Needs `set unstable` - "The `[cache]` attribute may only be used with script recipes and is currently unstable." 1.59.0 added `[cache(environment = EXPRESSION)]` to fold environment variables into the cache key; since 1.60.0 an edited output also reruns the recipe. State lives in "a directory named `.justcache` alongside the `justfile`" that "should not be committed" - gitignore it; `just --clean` removes it |
 | Aliases | `alias t := test` - "Aliases allow recipes to be invoked on the command line with alternative names" |
 | `-` sigil | `-rm coverage.out` - "causes recipe execution to continue even if the command returns a nonzero exit status"; suits a `clean` recipe |
 | `set lists` (1.53.0) | "Values may be lists of strings instead of strings. Currently unstable." |
