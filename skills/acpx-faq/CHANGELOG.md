@@ -4,6 +4,56 @@ All notable changes to this skill are documented in this file, following [Keep a
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-24
+
+Refreshed for acpx 0.27.4. The recipes and every changed command were run live on it with
+claude-agent-acp 0.119.2, codex-acp 2.18.0 and agy 1.6.4. Exceptions: items marked "not
+re-run" or "source", and codex's provider failures (a rejected model, the content filter),
+which ran against a local stub provider.
+
+### Changed
+
+- **Breaking:** the floor is acpx 0.27.4 (`-s <n>` before `sessions` selects that session;
+  older versions ignored it and closed the default one).
+- codex: the built-in range is `^2.16.0`, so a provider failure (a rejected model, an
+  overload, the content filter) exits 1 with `Codex turn failed.` instead of ending clean.
+- agy 1.6.3 and 1.6.4: a fixed-choice question ends the turn with exit 0, not 5.
+- Pin examples: claude-agent-acp 0.119.2 (Claude Code 2.1.355; source: `--model` now wins
+  over `ANTHROPIC_MODEL` and `settings.model`), codex-acp 2.18.0 (`@openai/codex ^0.180.0`).
+- claude: an unknown `--model` passes `sessions ensure` on 0.119.2 and fails at the first
+  prompt.
+
+### Added
+
+- `--permission-policy`, which overrides `--approve-all`; headless `--approve-reads`
+  refuses everything but reads and searches.
+- codex: `agent-full-access` refuses `rm -f`; the effort suffix on a model id is rejected;
+  `CODEX_CONFIG` for per-agent config.
+- An edited agent config breaks the close of a running lane, and how to close it.
+- agy: `--agent ... prompt -s <n>`; background self-update and its off switch; what a
+  missing network looks like.
+- `QUEUE_MCP_CONFIG_CONFLICT`, `MCP config file is not a file`; amesh reaches agy children
+  through its hooks (source).
+
+### Fixed
+
+- codex sandbox: the network is off unless `network_access = true` is configured, and in
+  `agent` codex's own reviewer can approve commands outside the sandbox even under
+  `--deny-all`; `workspace-write` sends those requests to acpx.
+- The codex clean room loaded the login's ChatGPT apps (`apps = false` drops them); the
+  claude one loaded Claude Code's built-in MCP servers (now in the deny list).
+- The `codex-lane` example's `-c model_reasoning_effort` did nothing.
+- A model switch can reset claude's effort: it did on a session with no live owner, not on
+  a warm one.
+- `fast-mode` lost `on` in codex-acp 2.16.0, not 2.0; acpx translates a saved `on`.
+
+### Removed
+
+- Content-filter triggers on ordinary work: no source.
+- `QUEUE_SHARED_RUNTIME_UNSUPPORTED` (embedded runtime only, source).
+
+Verified against: acpx 0.27.4, claude-agent-acp 0.119.2, codex-acp 2.18.0, agy 1.6.4.
+
 ## [0.15.2] - 2026-12-21
 
 ### Changed

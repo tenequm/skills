@@ -28,7 +28,8 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
   (the walk stops at the nearest `.git` directory or file).
 - `No named session "<n>" for cwd <cwd> and agent <agent>` (exit 1, `RUNTIME`, never
   `NO_SESSION`) - `sessions close|show|history|watch` with a wrong name, cwd or agent
-  command; `sessions list --local`.
+  command; `sessions list --local`. At the end of a chain that ran: the agent's config
+  entry changed meanwhile (adapters.md).
 - `SESSION_RECORD_MISMATCH` (exit 4) - `prompt --expect-record <id>` named a different
   record than `-s` resolved; nothing was queued.
 - `Failed to resume ACP session <id>: Internal error` - `--resume-session` got a record
@@ -37,9 +38,9 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
 - `Cannot replay saved model "<id>": ...` - the adapter no longer advertises the model a
   saved session was created with (a pin change); start a new session.
 - `Failed to replay saved session config option <key> = "<value>" ...`
-  (`SESSION_CONFIG_OPTION_REPLAY_FAILED`) - a saved `set` value the agent no longer offers
-  (codex `fast-mode on` after the 2.x bump); every reconnect fails until `set <key>
-  <advertised value>` replaces it, or start a new session.
+  (`SESSION_CONFIG_OPTION_REPLAY_FAILED`) - a saved `set` value the agent no longer offers;
+  every reconnect fails until `set <key> <advertised value>` replaces it, or start a new
+  session.
 - `already has an active writer (code -32600)` - `codex resume` while acpx still owns the
   thread; `sessions close <n>` first.
 - `Prompt file not found: <path>` / `Prompt file is not a file: <path>` (exit 1) - a
@@ -73,15 +74,16 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
   not an error: claude forwards the id as given (see adapters.md).
 - `Claude Code 2.1.2xx does not support this model` - adapter too old; pin a newer one
   (adapters.md).
-- `[error] RUNTIME: Invalid params` at `session/set_config_option`, or a 400 `model is not
-  supported` that still ends `[done] end_turn` (codex) - a stale adapter, or an account
-  that lacks the model (adapters.md).
+- `[error] RUNTIME: Codex turn failed.` (exit 1) - codex's provider refused or dropped the
+  turn: a model the account lacks, an overload, the content filter. The reason is the
+  agent text just above it; `--format json` adds `codexErrorInfo`. An adapter below 2.16.0
+  prints the same text and exits 0 (adapters.md).
 - `Unknown config option: reasoning_effort (ACP -32602)` - that is codex's knob; claude's
   is `effort`, agy's `thought_level` (`thinking_level` is accepted too).
 - `Thinking level "<v>" is not offered for model "<name>"` (agy) - pick a level that
   model offers.
 - `Agent rejected session/set_config_option for "fast-mode"="on": Invalid params` (codex
-  2.x) - the values are `off`, `fast`, `ultrafast`.
+  2.16.0+) - the values are `off`, `fast`, `ultrafast`.
 
 ## Auth and quota
 
@@ -104,7 +106,7 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
   a fresh HOME hides the macOS login Keychain; keep HOME.
 - `[acpx] error: ...` followed by `hint: the provider appears rate-limited; retry later,
   switch model, or check provider quota/billing.` (exit 1) - quota, usage-limit and auth
-  failures carry the provider's own text; an overload can still end clean
+  failures carry the provider's own text; codex-acp below 2.16.0 ends an overload clean
   (openclaw/acpx#850).
 - `QUEUE_RUNTIME_PROMPT_FAILED You've hit your usage limit ... try again at <date>`, or
   `You've hit your individual spend limit ... your 5-hour limit resets <time>` (exit 1,
@@ -136,12 +138,11 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
   `.acpx/queues/<key>.lock.guard` (or its `.reclaim` dir) blocks recovery until you stop
   every acpx process using that home and remove it by hand. Never share one queue home
   across hosts or namespaces.
-- `QUEUE_SHARED_RUNTIME_UNSUPPORTED` - an owner started by a pre-0.19 acpx that the
-  current one cannot verify: wait for idle expiry or close it. Close owners before
-  upgrading acpx.
+- `Session queue owner uses a different MCP config; close the session before retrying`
+  (exit 1, `QUEUE_MCP_CONFIG_CONFLICT`) - `--mcp-config` changed under a live owner.
 - `Invalid queue request` (`QUEUE_REQUEST_INVALID`, exit 1) - a newer request (`steer`)
   sent to an owner an older acpx started; nothing was sent. Close the session (or let it
-  idle out) and retry.
+  idle out) and retry; better, close owners before upgrading acpx.
 - Owners lingering with no `--ttl 0` on the command line - `acpx --cwd <dir> config show`:
   a `ttl` key in `~/.acpx/config.json` or the project's `.acpxrc.json` sets the default
   idle TTL, and `"ttl": 0` disables the self-reap for every invocation it covers.
@@ -169,8 +170,8 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
 
 - `Invalid mcpServers in <path>: expected array` (exit 1) - acpx wants a JSON array of
   named server objects, not the standard object-keyed map.
-- `MCP config file not found: <path>` (exit 1) - a relative `--mcp-config` resolves
-  against `--cwd`.
+- `MCP config file not found: <path>` / `MCP config file is not a file: <path>` (exit 1) - a
+  relative `--mcp-config` resolves against `--cwd`.
 - `[acpx] Skipped MCP servers whose transport the agent did not advertise: <name> (sse)`
   (stderr, text format only; the turn exits 0 without that server) - codex and `agy acp`
   take HTTP, not SSE.
@@ -191,8 +192,12 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
   server has `auth.type` set but was never signed in; sign in once interactively.
 - `502 Bad Gateway: Failed to connect to backend API` (exit 0) - missing CA bundle on
   NixOS (adapters.md).
-- `Antigravity requested a user answer...` (exit 5, `PERMISSION_PROMPT_UNAVAILABLE`) - agy
-  asked a fixed-choice question; rewrite the brief so it never needs one.
+- `Antigravity requested a user answer...` (exit 5, `PERMISSION_PROMPT_UNAVAILABLE`) - a
+  fixed-choice question that reached acpx as a permission request (from acpx's docs; not
+  re-run). On agy 1.6.3 and 1.6.4 the question is printed and the turn ends clean instead. Rewrite the brief so it never needs one.
+- `did not advertise model support`, `Thinking level "<v>" is not available without an
+  active model`, or `plan model not specified` with exit 0 - agy could not reach its
+  backend at start; retry once the network is back.
 - `RUNTIME: This client is no longer supported for Gemini Code Assist`, or `Gemini CLI ACP
   startup timed out before initialize completed` - you used the built-in `gemini` agent
   (the public Gemini CLI, a different product); use agy.
@@ -203,6 +208,11 @@ SKILL.md. Under `--format json` a failure is one JSON-RPC error line: branch on
 
 ## Other
 
+- `rm -f style commands are not permitted` (codex in `agent-full-access`, exit 0) - codex's
+  own check refuses the whole command line. Leave cleanup to the driver.
+- `The message could not be written to <address>` (amesh, to an idle codex thread) - the
+  delivery failed; first check that the amesh daemon finds `codex`, `lsof` and `sqlite3`
+  (its service `PATH`, or `AMESH_CODEX_BIN`).
 - `Missing --skill action.` (exit 1) - `--skill` needs `show|list|install|export|help`.
 - `WATCH_OUTCOME_UNKNOWN`, `WATCH_OWNER_UNSUPPORTED`, `WATCH_CURSOR_EXPIRED` - see
   Completion in SKILL.md.
