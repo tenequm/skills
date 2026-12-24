@@ -7,6 +7,34 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+### Added
+
+- `uv_build` section in the uv reference: how it finds the package, other names and layouts,
+  license files, the version bound, and when to use another backend.
+- `check-ci` in the just reference, for repos that split the gate into a staged-only and a
+  whole-repo recipe.
+- A private `default` recipe, so a bare `just` lists the recipes instead of running `check`.
+
+### Changed
+
+- **Breaking:** `just check` now fixes lint and formatting locally, then type-checks. Under
+  `CI=true` it changes no files and fails on any problem. It still fails on what it cannot fix.
+- The Justfile sets `UV_LOCKED` under `CI=true`, so a stale `uv.lock` fails the gate instead of being
+  rewritten.
+- **Breaking:** the template builds with uv's default `uv_build` instead of hatchling, with the
+  version bound uv 0.14 generates.
+- CI runs `just check` and `just test` instead of repeating the tool commands. Annotations come
+  from `RUFF_OUTPUT_FORMAT` and `TY_OUTPUT_FORMAT`.
+- Migration covers packages that are not at `src/<project name>/`, projects with no package, and when
+  to keep the current build backend. The ruff and ty baselines moved after the first format: made
+  earlier, their comments could end up unused or on the wrong line and fail the gate.
+
+### Removed
+
+- **Breaking:** the `fix` recipe. `just check` does its job.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added
