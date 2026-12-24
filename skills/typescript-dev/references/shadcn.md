@@ -1,10 +1,10 @@
 # shadcn/ui
 
-Copy-in component patterns built on Tailwind v4 and a primitive library (Base UI, Radix UI, or React Aria). shadcn/ui is not a dependency you import - the CLI (latest `4.23.0`) writes component source into your project, which you then own and edit. For the Tailwind layer (theming, tokens) see [tailwind.md](tailwind.md).
+Copy-in component patterns built on Tailwind v4 and a primitive library (Base UI, Radix UI, or React Aria). shadcn/ui is not a dependency you import - the CLI (latest `4.24.1`) writes component source into your project, which you then own and edit. For the Tailwind layer (theming, tokens) see [tailwind.md](tailwind.md).
 
 ## Component authoring pattern
 
-The canonical shadcn component is a **plain function** with `data-slot` for styling hooks, native props via `React.ComponentProps`, and variants via CVA. No `forwardRef` (React 19 - `ref` is a prop). Recent components also expose `data-variant`/`data-size` and a wider size scale.
+The canonical shadcn component is a **plain function** with `data-slot` for styling hooks, native props via `React.ComponentProps`, and variants via CVA. No `forwardRef` (React 19 - `ref` is a prop). Default `variant`/`size` in the destructure, or `data-variant` is missing on the default variant.
 
 ```tsx
 import { cva, type VariantProps } from "class-variance-authority"
@@ -16,7 +16,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground shadow hover:bg-primary/90",
-        destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+        destructive: "bg-destructive/10 text-destructive hover:bg-destructive/20",
         outline: "border border-input bg-background hover:bg-accent",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
@@ -28,7 +28,7 @@ const buttonVariants = cva(
 )
 
 function Button({
-  className, variant, size, ...props
+  className, variant = "default", size = "default", ...props
 }: React.ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
   return (
     <button
@@ -39,7 +39,11 @@ function Button({
     />
   )
 }
+
+export { Button, buttonVariants }
 ```
+
+The registry's own Button follows the same pattern around the primitive library's button, with more sizes. `init` creates no `destructive-foreground` token, so `text-destructive-foreground` emits nothing.
 
 The `cn` helper merges class names with Tailwind conflict resolution. Since CLI 4.21 it is its own package, [`cn`](https://github.com/shadcn-ui/cn) - "a drop-in replacement for `twMerge(clsx(...))`", smaller and faster with the same API. `init` installs it and generates a re-export, and registry components import from `"cn"` directly:
 
@@ -65,11 +69,13 @@ pnpm dlx shadcn@latest add button --view      # print the item's source without 
 
 `init` adds `@import "shadcn/tailwind.css"` to your global CSS (custom variants like `data-open:` / `data-closed:` and utilities like `no-scrollbar`). `shadcn eject` inlines that file if you want full control.
 
+**Run `init` inside the existing project for this stack.** `init -t vite` scaffolds TypeScript 6, ESLint, and Prettier instead. Before running it, put the alias in the root `tsconfig.json` too, not only in `tsconfig.app.json` (no `baseUrl` needed) - otherwise the CLI writes files into a literal `@/` folder and `tsc` fails with TS2307. In scripts, pass the base and preset too: `init -y` alone still prompts, and without a terminal it exits 0 without finishing. Use `init -y -b base -p nova`, plus `--force --no-reinstall` when `components.json` already exists.
+
 - **`create` is an alias of `init`** (not a separate command). `--defaults` resolves to `--template=next --preset=base-nova`. Templates: `next`, `start`, `vite`, `react-router`, `laravel`, `astro` - use `-t vite` for this stack.
-- **`--base base | radix | aria`** chooses the primitive library at init. **Base UI is the default since CLI 4.13** - non-interactive scripts or CI that expect Radix must pass `-b radix`. `aria` uses React Aria. Docs are split per base.
+- **`--base base | radix | aria | ui-sdk`** chooses the primitive library at init. **Base UI is the default since CLI 4.13** - non-interactive scripts or CI that expect Radix must pass `-b radix`. `aria` uses React Aria; `ui-sdk` (4.24) is in beta and has no component pages on ui.shadcn.com. Docs for the other three are split per base.
 - **`--pointer`** restores `cursor: pointer` on buttons (Tailwind v4 switched buttons to the default cursor); `--no-pointer` keeps v4's default.
 - **`--rtl`** / `migrate rtl` set up right-to-left support (rewrites `ml-4` -> `ms-4`, `text-left` -> `text-start`); `components.json` carries `rtl: true`.
-- **`shadcn docs`** fetches component documentation/API for an agent to read; `--base` selects base, radix, or aria.
+- **`shadcn docs <component>`** prints the URLs of a component's docs and examples (fetch those for the content); `--base` selects the primitive library.
 - **`shadcn info --json`** prints the project's resolved configuration - the first thing an agent should read. `shadcn view <items...>` prints registry items without installing them; `shadcn build` builds a registry from `registry.json`.
 - **Official agent skill:** `npx skills add shadcn/ui` installs shadcn's own skill, which runs `shadcn info --json` on every interaction.
 - **`shadcn migrate --list`** shows available migrations: `cn`, `icons`, `base-color` (both take `--from`/`--to`), `radix`, `rtl`.
@@ -103,7 +109,7 @@ Presets are encoded codes that rewrite component code (not just colors): `shadcn
 
 ### Visual styles
 
-`init`/`create` offers eight built-in visual styles that rewrite component code (not only CSS variables): **Vega** (classic), **Nova** (compact), **Maia** (soft/rounded), **Lyra** (boxy/sharp, mono fonts), **Mira** (dense), **Luma**, **Rhea**, and **Sera** (minimal, editorial, typographic). All are available for Base UI, Radix, and React Aria.
+`init`/`create` offers eight built-in visual styles that rewrite component code (not only CSS variables): **Vega** (classic), **Nova** (compact), **Maia** (soft/rounded), **Lyra** (boxy/sharp, mono fonts), **Mira** (dense), **Luma**, **Rhea**, and **Sera** (minimal, editorial, typographic). All are available for every base.
 
 ### MCP server
 
@@ -114,7 +120,7 @@ pnpm dlx shadcn@latest mcp init    # exposes registry/search/add to an AI client
 ### Recent additions (4.12+)
 
 - **Chat-interface component family** - `MessageScroller`, `Message`, `Bubble`, `Attachment`, and `Marker` for building chat UIs.
-- **`@shadcn/react`** - a new package of unstyled, headless primitives (first one shipped: `@shadcn/react/message-scroller`) for when you want behavior without the styled shadcn layer.
+- **`@shadcn/react`** - a package of unstyled, headless primitives (`@shadcn/react/message-scroller`, `@shadcn/react/questionnaire`) for when you want behavior without the styled shadcn layer.
 - **`scroll-fade` and `shimmer`** CSS utilities added to the shadcn utility set.
 - **Toast** (Base UI), **Questionnaire**, **Trace** and **Code Block**, and **AI Elements** for agent and chat UIs.
 
@@ -133,14 +139,17 @@ import { Slot } from "radix-ui"
 ### Card
 
 ```tsx
-<div className="rounded-xl border bg-card text-card-foreground shadow">
-  <div className="flex flex-col space-y-1.5 p-6">
-    <h3 className="font-semibold leading-none tracking-tight">Title</h3>
-    <p className="text-sm text-muted-foreground">Description</p>
-  </div>
-  <div className="p-6 pt-0">Content</div>
-</div>
+<Card size="sm">
+  <CardHeader>
+    <CardTitle>Title</CardTitle>
+    <CardDescription>Description</CardDescription>
+  </CardHeader>
+  <CardContent>Content</CardContent>
+  <CardFooter>Footer</CardFooter>
+</Card>
 ```
+
+Compose the generated parts instead of hand-writing padding: spacing comes from the card's own `--card-spacing`.
 
 ### Form field (with Zod)
 

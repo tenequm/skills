@@ -1,6 +1,6 @@
 # Tailwind CSS v4
 
-Utility-first styling, CSS-first configuration. Tailwind **v4.3** (latest `4.3.4`) configures everything in CSS - there is no `tailwind.config.js`. In a Vite project the integration is the `@tailwindcss/vite` plugin (no PostCSS config). For shadcn/ui component authoring see [shadcn.md](shadcn.md).
+Utility-first styling, CSS-first configuration. Tailwind **v4.3** (latest `4.3.5`) configures everything in CSS - there is no `tailwind.config.js`. In a Vite project the integration is the `@tailwindcss/vite` plugin (no PostCSS config). For shadcn/ui component authoring see [shadcn.md](shadcn.md).
 
 ## CSS-first configuration
 
@@ -22,10 +22,15 @@ Everything lives in your CSS entry. There is no JS/TS config file - migrate any 
 
 The `@import "tailwindcss";` line is mandatory - the Vite plugin alone emits nothing without it. A missing import is the classic "Tailwind produces no styles" bug.
 
-Safelist classes the scanner can't see (CMS content, server-built strings) with `@source inline()`, which supports brace and range expansion; `@source not inline()` blocks classes even when they are detected:
+Safelist classes the scanner can't see (CMS content, server-built strings) with `@source inline()`, which supports brace and range expansion:
 
 ```css
 @source inline("{hover:,}bg-red-{50,{100..900..100},950}");
+```
+
+`@source not inline()` blocks classes even when they are detected or safelisted, so the same pattern in both cancels out:
+
+```css
 @source not inline("{hover:,focus:,}bg-red-{50,{100..900..100},950}");
 ```
 
@@ -44,20 +49,30 @@ shadcn/ui maps semantic CSS variables to Tailwind utilities. Define variables un
   --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
   --border: oklch(0.922 0 0);
-  --radius: 0.5rem;
+  --radius: 0.625rem;
 }
 .dark {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --primary: oklch(0.922 0 0);
   --primary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --border: oklch(1 0 0 / 10%);
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --radius-md: calc(var(--radius) * 0.8);   /* without a mapping, rounded-md ignores --radius */
+  --radius-lg: var(--radius);
 }
 ```
 
@@ -84,7 +99,7 @@ const map = { red: "bg-red-500", blue: "bg-blue-500" } as const
 
 ### `cn()` merge order
 
-Defaults first, consumer `className` last, so tailwind-merge's last-wins lets callers override:
+Defaults first, consumer `className` last, so `cn`'s last-wins merge lets callers override:
 
 ```tsx
 className={cn(buttonVariants({ variant, size }), className)}   // correct
@@ -96,7 +111,7 @@ className={cn(buttonVariants({ variant, size }), className)}   // correct
 
 ```tsx
 <div className="transition-colors duration-200">
-<div className="motion-safe:animate-fade-in">
+<div className="motion-safe:animate-in motion-safe:fade-in">   // from tw-animate-css
 ```
 
 ## Layout and responsiveness
@@ -144,12 +159,14 @@ In CSS you can now stack and group `@variant`: `@variant hover:focus { ... }` an
 ```
 
 ```tsx
-<div className="animate-fade-in">
+<div className="animate-in fade-in slide-in-from-top-2 duration-200">
 ```
+
+There is no `animate-fade-in` class: `animate-in`/`animate-out` start the animation, and `fade-*`, `zoom-*`, `slide-*` pick the effect.
 
 ## OKLCH colors
 
-shadcn/ui colors use `oklch(lightness chroma hue)`: lightness 0-1, chroma 0-0.4 (0 = gray), hue 0-360. OKLCH gives perceptually uniform lightness, so dark-mode variants are easy to derive by adjusting L. Base neutral palettes: Neutral, Zinc, Slate, Stone, Gray.
+shadcn/ui colors use `oklch(lightness chroma hue)`: lightness 0-1, chroma 0-0.4 (0 = gray), hue 0-360. OKLCH gives perceptually uniform lightness, so dark-mode variants are easy to derive by adjusting L. shadcn's base colors: neutral, zinc, stone, mauve, olive, mist, taupe (the CLI no longer accepts slate or gray).
 
 ## Notes
 

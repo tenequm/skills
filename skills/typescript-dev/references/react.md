@@ -203,18 +203,18 @@ plugins: [react(), babel({ presets: [reactCompilerPreset()] })]
 
 ```bash
 pnpm add -D --save-exact babel-plugin-react-compiler
-pnpm add -D @rolldown/plugin-babel @babel/core @types/babel__core
+pnpm add -D @rolldown/plugin-babel @babel/core   # plus @types/babel__core only on Babel 7
 ```
 
 `reactCompilerPreset({ compilationMode: 'annotation' })` compiles only components marked `"use memo"`; `target: '17' | '18'` supports older React (needs `react-compiler-runtime`).
 
 **The compiler skips what it can't compile - silently.** `panicThreshold` defaults to `'none'`: a component that breaks the Rules of React is left uncompiled and the build continues. A missing "Memo" badge in React DevTools, or Biome's `useReactCompiler` rule, is how you find those. For incremental rollout use `compilationMode: 'annotation'` or `gating` (compiled code behind a runtime feature flag).
 
-**Experimental native compiler (plugin-react 6.1+):** `react({ compiler: true })` runs the compiler in Rust via Oxc, no Babel. Install trap: its peer is a bounded range (`oxc-transform-react >=0.152.0 <0.157.0` in plugin-react 6.2.1), so `pnpm add -D oxc-transform-react@latest` fails with ERESOLVE whenever oxc ships past it (0.157.0 already has) - install the newest version inside the range (`oxc-transform-react@0.156`). The old `compiler.logDiagnostics` option is deprecated in favor of `compiler.reportDiagnostics`. Stay on the Babel path for production until this graduates.
+**Experimental native compiler (plugin-react 6.1+):** `react({ compiler: true })` runs the compiler in Rust via Oxc, no Babel; install `oxc-transform-react`. Its peer range is bounded (`>=0.152.0 <0.165.0` in plugin-react 6.4.0), so if `@latest` ever fails with ERESOLVE, take the newest version inside the range. The old `compiler.logDiagnostics` option is deprecated in favor of `compiler.reportDiagnostics`. Stay on the Babel path for production until this graduates.
 
 ### ESLint integration
 
-The compiler's lint rules now ship **inside `eslint-plugin-react-hooks`** (v7.1, flat config by default, ESLint 10 supported): `recommended` carries the stable rules, `recommended-latest` adds the newest compiler-powered ones. If you lint with Biome instead, its nursery `useReactCompiler` rule surfaces the same compiler diagnostics (see [biome.md](biome.md)). The standalone `eslint-plugin-react-compiler` is merged in - remove it if present. New compiler-powered rules catch things like `setState` in render (`set-state-in-render`).
+The compiler's lint rules now ship **inside `eslint-plugin-react-hooks`** (v7.1, ESLint 10 supported): `reactHooks.configs.flat.recommended` carries the stable rules, `reactHooks.configs.flat['recommended-latest']` adds the newest compiler-powered ones. If you lint with Biome instead, its nursery `useReactCompiler` rule surfaces the same compiler diagnostics (see [biome.md](biome.md)). The standalone `eslint-plugin-react-compiler` is merged in - remove it if present. New compiler-powered rules catch things like `setState` in render (`set-state-in-render`).
 
 ### What not to do
 
