@@ -17,8 +17,11 @@ breaks when acpx itself runs under npx.
 
 A pin freezes which model ids work. **Changing `agents.<name>.argv` or a
 `<cwd>/.acpxrc.json` override changes the agent command, so existing `-s` sessions stop
-resolving (exit 4)** - close them before re-pinning. acpx moving its own built-in range
-does not orphan them. `acpx --cwd <dir> config show` prints the effective config.
+resolving (exit 4)** - close them before re-pinning. The edit also hits a lane that is
+running: its turn finishes, then the chained close fails `No named session "<n>"` (exit 1).
+Check the result file, then close it with the old command: `acpx --cwd <dir> --agent "<old
+argv as one string>" sessions close <n>`. acpx moving its own built-in range does not
+orphan sessions. `acpx --cwd <dir> config show` prints the effective config.
 
 ## Per-agent environment
 
@@ -27,9 +30,13 @@ set on the agent), `envBlock` (inherited names removed) and `envAllow` (inherit 
 plus process essentials):
 
 ```json
-{"agents":{"codex-lane":{"argv":["npx","-y","--package=@agentclientprotocol/codex-acp@2.16.1","--","codex-acp","-c","model_reasoning_effort=\"high\""],
-  "env":{"LANE":"a"},"envBlock":["CLAUDE_CODE_ENTRYPOINT"]}}}
+{"agents":{"codex-lane":{"argv":["npx","-y","--package=@agentclientprotocol/codex-acp@2.18.0","--","codex-acp","--lane-a"],
+  "env":{"CODEX_CONFIG":"{\"model_reasoning_effort\":\"high\"}"},"envBlock":["CLAUDE_CODE_ENTRYPOINT"]}}}
 ```
+
+`CODEX_CONFIG` (a JSON object merged into the codex config) sets the effort; `codex-acp`
+ignores extra arguments, a `-c key=value` included, so `--lane-a` only makes the command
+distinct.
 
 - They apply only to agents selected by name (`acpx codex-lane ...`); `--agent <command>`
   ignores them.
@@ -40,20 +47,19 @@ plus process essentials):
 
 ## codex
 
-- **Built-in adapter**: `@agentclientprotocol/codex-acp` floats on `^2.14.1`, so a stale
-  npx cache can still serve 2.14.x/2.15.x. 2.16.0 is the floor worth pinning: it fails a
-  turn on a terminal provider error instead of ending it clean (openclaw/acpx#850). A
-  stale adapter also rejects newer model ids: `[error] RUNTIME: Invalid params` at
-  `session/set_config_option` (exit 1), or a 400 `model is not supported` that still ends
-  `[done] end_turn`, exit 0. Pin a current one:
-  `{"agents":{"codex":{"argv":["npx","-y","--package=@agentclientprotocol/codex-acp@2.16.1","--","codex-acp"]}}}`.
-  An exact pin still floats the codex binary inside it by patch (2.16.1 depends on
-  `@openai/codex ^0.178.0`; a caret on 0.x locks the minor).
-- **`fast-mode` values are `off`, `fast` and `ultrafast`** since 2.x; `on` fails `Invalid
-  params`, and a session saved with `on` fails every reconnect until `codex set fast-mode
-  fast -s <n>` (failures.md).
-- **The advertised model list differs per account** - the same symptoms hit a current
-  adapter when the account lacks the model. Preflight under the lane's own login.
+- **Built-in adapter**: `@agentclientprotocol/codex-acp` floats on `^2.16.0`, the first
+  version that fails a turn on a terminal provider error (exit 1) instead of ending it
+  clean (openclaw/acpx#850). An older pin, or an older copy installed beside acpx, still
+  prints the error as text and ends `[done] end_turn`, exit 0. For a reproducible lane pin
+  a current one:
+  `{"agents":{"codex":{"argv":["npx","-y","--package=@agentclientprotocol/codex-acp@2.18.0","--","codex-acp"]}}}`.
+  An exact pin still floats the codex binary inside it by patch (2.18.0 depends on
+  `@openai/codex ^0.180.0`; a caret on 0.x locks the minor).
+- **`fast-mode` values are `off`, `fast` and `ultrafast`** since 2.16.0, only on models with
+  a faster tier; `on` fails `Invalid params`. acpx 0.27.4 translates a saved `on` when it
+  reconnects.
+- **The advertised model list differs per account**: a model the account lacks is rejected
+  as unadvertised, or fails the turn. Preflight under the lane's own login.
 - **Commands run in a zsh login shell** that re-reads `$ZDOTDIR/.zshenv` (default
   `~/.zshenv`) and then `.zprofile`: unsetting a secret in the launcher does not keep it
   out, a PATH order set in `.zshenv` can be undone by `.zprofile` (the lane then runs a
@@ -69,9 +75,11 @@ plus process essentials):
 ### codex clean-room run
 
 `--mcp-config` cannot stop codex's own `config.toml` servers, and the global `AGENTS.md`
-lives in the codex home, so give the job its own home and keep only the login. The job
-gets no shell and no web search; `--approve-all` then grants only what the job's own MCP
-servers request, so add only servers the user approved for it.
+lives in the codex home, so give the job its own home and keep only the login. `apps =
+false` matters: without it the login's ChatGPT apps load as `codex_apps` tools (sites,
+documents, connected services) that can act on the account. The job gets no shell and no
+web search, but keeps `apply_patch` and subagents; add only servers the user approved for
+it.
 
 ```bash
 D=/abs/job/dir
@@ -85,6 +93,7 @@ mcp_optional_startup_grace_ms = 0
 
 [features]
 shell_tool = false
+apps = false
 EOF
 CODEX_HOME="$H" acpx --cwd "$D" --approve-all --timeout 1800 codex exec -f "$D/brief.md"
 ```
@@ -98,8 +107,10 @@ Add the servers the job may use as `[mcp_servers.<name>]` tables. Rollouts land 
   silently land on a different entry (e.g. `opus[1m]`; an unversioned alias takes the
   newest row) - and so does `sessions ensure --model` on a session that already exists.
   An id with no match fails `Invalid value for config option model` (it goes to Claude Code
-  first, which refuses with `... Model '<id>' not found`). An unknown `--model` at creation
-  fails with `Model '<id>' not found`. Quote ids with brackets (`'...[1m]'`) - globs.
+  first, which refuses with `... Model '<id>' not found`). An unknown `--model` passes
+  `sessions ensure` on adapter 0.119.2 and fails at the first prompt with `Model '<id>' not
+  found`; the built-in 0.100 already fails it at creation. Quote ids with brackets
+  (`'...[1m]'`) - globs.
 - **Unadvertised ids still run.** acpx prints `[acpx] warning: requested model ... was not
   in the Claude ACP advertised model list` and forwards the id as given
   (`'claude-fable-5-2[1m]'`, a model newer than the adapter). The warning is not proof of
@@ -112,9 +123,11 @@ Add the servers the job may use as `[mcp_servers.<name>]` tables. Rollouts land 
   `claude-opus-5-6`: the picker row is named by its raw id, not "Opus 5.6"). Point the
   adapter at the installed, self-updating `claude` instead, so new models need no re-pin
   (`CLAUDE_CODE_EXECUTABLE` takes a path or a name on PATH; Claude Code 2.1.327+):
-  `{"agents":{"claude":{"argv":["npx","-y","--package=@agentclientprotocol/claude-agent-acp@0.119.0","--","claude-agent-acp"],"env":{"CLAUDE_CODE_EXECUTABLE":"claude"}}}}`.
-  Without the `env`, 0.119.0 runs its bundled Claude Code 2.1.353. Any command containing
-  `claude-agent-acp` keeps acpx's claude handling.
+  `{"agents":{"claude":{"argv":["npx","-y","--package=@agentclientprotocol/claude-agent-acp@0.119.2","--","claude-agent-acp"],"env":{"CLAUDE_CODE_EXECUTABLE":"claude"}}}}`.
+  Without the `env`, 0.119.2 runs its bundled Claude Code 2.1.355. 0.119.2 also puts
+  `--model` first: earlier adapters could move a session to `ANTHROPIC_MODEL` or the
+  user's `settings.model`. Any command containing `claude-agent-acp` keeps acpx's claude
+  handling.
 - **Start mode.** The adapter reads `permissions.defaultMode` from `<claude config
   dir>/settings.json`, project and managed settings itself, so the user's value applies
   even without `ACPX_CLAUDE_INCLUDE_USER_SETTINGS`. With none set, 0.101.0+ starts in
@@ -132,13 +145,16 @@ Add the servers the job may use as `[mcp_servers.<name>]` tables. Rollouts land 
   command and those two in `env` (Per-agent environment). On macOS a fresh HOME hides the
   login Keychain (`Could not resolve authentication method`) - keep HOME.
 - **Clean-room run** - put the run directory outside `$HOME` (no ancestor CLAUDE.md) and
-  give it a project deny list in that new temp directory (tools the job must not use); without the user-settings variable, the `--mcp-config`
-  array names the only servers the job gets:
+  give it a project deny list in that new temp directory (tools the job must not use).
+  Without the user-settings variable the job gets the `--mcp-config` servers plus Claude
+  Code's own (2.1.357 loads `claude-artifacts` and `claude-code-remote`), which the deny
+  list drops:
 
   ```bash
   D=$(mktemp -d)
   mkdir -p "$D/.claude"
-  echo '{"permissions":{"deny":["WebSearch","WebFetch","Bash","Agent","Write","Edit"]}}' \
+  echo '{"permissions":{"deny":["WebSearch","WebFetch","Bash","Agent","Write","Edit",
+    "mcp__claude-artifacts","mcp__claude-code-remote"]}}' \
     > "$D/.claude/settings.json"
   acpx --cwd "$D" --model claude-opus-5-6 --mcp-config "$D/mcp.json" --approve-all \
        claude exec -f "$D/brief.md"
@@ -159,7 +175,7 @@ new one.
   per-agent env keys apply. It shadows the built-in `.par` command.
 - **Home override**: `--gemini-dir` (default `.gemini`) and `--app-data-dir` go after the
   subcommand: `--agent "agy acp --gemini-dir /abs/home"`. Before it (`agy --gemini-dir X
-  acp`) agy 1.6.1 exits 2 with `flags provided but not defined`.
+  acp`) agy 1.6.4 exits 2 with `flags provided but not defined`.
 - **Other flags** (`agy acp --help`): `--process-per-session` (an isolated worker per
   session), `--sandbox` (terminal restrictions), `--add-dir`, `--log-file`, `--login`
   (interactive sign-in, then exit), and `--dangerously-skip-permissions` (avoid: it grants
@@ -173,6 +189,11 @@ new one.
   `<gemini dir>/antigravity-cli/log/acp-server-*.log` (`cli.log` is the interactive CLI's
   log). An entitlement problem on a personal sign-in is server-side; switching to
   `gemini-api-key` is separate billing, not a fix.
+- **agy updates itself in the background**, so the version can change between two lanes;
+  `AGY_CLI_DISABLE_AUTO_UPDATE=true` holds it.
+- **No network at start looks like a model problem**: agy then has no model list, `--model`
+  fails `did not advertise model support`, an effort option fails `not available without an
+  active model`, and a plain run prints `plan model not specified` and exits **0**.
 - Model ids carry no effort suffix, even where `agy models` (a different list) shows one
   row per effort.
 

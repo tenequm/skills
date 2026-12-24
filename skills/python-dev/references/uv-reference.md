@@ -1,10 +1,12 @@
-# uv Reference (0.12.x)
+# uv Reference (0.14.x)
 
 Complete guide to uv - the Python package manager, version manager, and project runner.
 
-> **Heads up (0.11 -> 0.12)**: `uv init` now **packages by default** - it writes a `[build-system]` using `uv_build`, uses src layout, and adds a `[project.scripts]` entry; `--no-package` restores the old flat layout. The default pre-release mode is now `if-necessary`, and `if-necessary-or-explicit` survives only as a deprecated alias. `uv venv --clear` now refuses to clear a directory that is not a virtualenv (use `--force`). `uv lock --upgrade-group <name>` validates the group and errors if it does not exist.
+> **Heads up (0.12 -> 0.14)**: 0.13 made Python 3.15 the default download, so pass `--python` to `uv init`. 0.14 uses system certificates by default on macOS and Windows, removes `--native-tls` (use `--tls-ca-store system|bundled`), and refuses to lower the revision of a `uv.lock` written by a newer uv (`uv lock --refresh` forces it) - keep one uv version across the team and CI.
 >
-> **Earlier (0.10 -> 0.11)**: `uv venv` requires explicit `--clear` to remove an existing environment. `--native-tls` is deprecated in favor of `--system-certs`. `uv python upgrade`, `--upgrade-group`, and workspace commands `uv workspace dir` / `uv workspace list` are stable. Always run a recent uv (>= 0.11.6) to pick up the wheel-uninstall path-traversal fix (GHSA-pjjw-68hj-v9mw).
+> **Earlier (0.11 -> 0.12)**: `uv init` packages by default (see below). The default pre-release mode is `if-necessary`; `if-necessary-or-explicit` is a deprecated alias that warns. `uv venv --clear` refuses to clear a directory that is not a virtualenv (use `--force`). `uv lock --upgrade-group <name>` errors if the group does not exist.
+>
+> **Security**: run uv 0.13.10 or newer. Before 0.13.4 its bundled CA list trusted a root whose intermediate CAs were compromised (GHSA-hq85-5cpj-mr62, high); 0.12.18 fixed a wheel path traversal on Windows (GHSA-2cv4-cqwr-gwf7) and 0.13.10 a ZIP obfuscation issue (GHSA-vjvj-3m3f-fgmm).
 
 **Docs**: https://docs.astral.sh/uv/ | **GitHub**: https://github.com/astral-sh/uv
 
@@ -17,8 +19,8 @@ brew install uv
 # Or via pip
 pip install uv
 
-# Verify
-uv version
+# Verify (`uv version` is the project's version, not uv's)
+uv --version
 ```
 
 ## Project Initialization
@@ -45,8 +47,8 @@ uv init --bare my-project
 # With specific build backend (overriding the uv_build default)
 uv init --build-backend hatchling my-project
 
-# With author from git config
-uv init --author-from git my-project
+# Pin the Python version (sets .python-version and requires-python)
+uv init --python 3.14 my-project
 ```
 
 ### Key `uv init` Flags
@@ -58,13 +60,15 @@ uv init --author-from git my-project
 | `--no-package` | Flat layout with no build system (the pre-0.12 default) |
 | `--lib` | Library (implies --package, adds py.typed) |
 | `--bare` | Only pyproject.toml, no other files |
-| `--build-backend <name>` | hatchling, flit-core, pdm-backend, setuptools, uv_build, maturin |
+| `--build-backend <name>` | uv, hatch, flit, pdm, poetry, setuptools, maturin, scikit |
 | `--python <ver>` | Set requires-python |
-| `--author-from git` | Pull author from git config |
+| `--author-from git` | Pull author from git config (packaged projects already do) |
 | `--vcs git` | Init git repo |
-| `--python-pin` | Create .python-version file |
+| `--pin-python` | Write .python-version with `--bare` (other forms do it by default) |
 
-### Generated Structure (--package)
+### Generated Structure (default)
+
+Outside an existing repo, `uv init` also runs `git init` and writes a `.gitignore`.
 
 ```
 my-project/
@@ -102,7 +106,7 @@ uv add -r requirements.txt
 # From git
 uv add git+https://github.com/encode/httpx
 uv add git+https://github.com/encode/httpx --tag 0.27.0
-uv add git+https://github.com/encode/httpx --branch main
+uv add git+https://github.com/encode/httpx --branch master
 
 # From local path (editable)
 uv add --editable ../packages/foo/
@@ -115,6 +119,7 @@ uv add httpx --bounds exact     # ==x.y.z
 uv add httpx --bounds minor     # >=x.y.z, <x.y+1.0
 uv add httpx --bounds major     # >=x.y.z, <x+1.0.0
 uv add httpx --bounds lower     # >=x.y.z (default)
+# On 0.x versions both shift one place: 0.29.0 gives <0.29.1 (minor) and <0.30.0 (major)
 ```
 
 ### Removing Dependencies
@@ -172,7 +177,7 @@ default-groups = ["dev", "test"]   # uv sync now includes both
 ```bash
 uv export --format requirements.txt -o requirements.txt
 uv export --format pylock.toml                    # PEP 751
-uv export --format cyclonedx1.5                   # SBOM
+uv export --format cyclonedx1.5                   # SBOM (experimental, warns)
 ```
 
 ## Running Code
@@ -190,8 +195,8 @@ uv run my-cli-command
 # Run with extra temporary dependencies
 uv run --with httpx python -c "import httpx"
 
-# Run with specific Python version
-uv run --python 3.12 main.py
+# Run with specific Python version (must satisfy requires-python; recreates .venv)
+uv run --python 3.15 main.py
 
 # Run without syncing
 uv run --no-sync pytest
@@ -237,20 +242,20 @@ uv tool uninstall ruff
 
 ```bash
 # Install
-uv python install 3.13
-uv python install 3.12 3.13    # Multiple
+uv python install 3.14
+uv python install 3.14 3.15    # Multiple
 uv python install pypy          # Alternative implementation
 
 # Pin (creates .python-version)
-uv python pin 3.13
-uv python pin --global 3.13     # Global default
+uv python pin 3.14              # errors if outside requires-python
+uv python pin --global 3.14     # Global default
 
 # List
 uv python list
 uv python list --only-installed
 
 # Upgrade patch versions
-uv python upgrade 3.13          # 3.13.x -> latest 3.13.y
+uv python upgrade 3.14          # 3.14.x -> latest 3.14.y
 uv python upgrade               # All installed
 
 # Find
@@ -267,17 +272,21 @@ uv python uninstall 3.12
 ```toml
 [tool.uv]
 managed = true                    # uv manages this project
-required-version = ">=0.10.0"     # Enforce minimum uv version
+required-version = ">=0.14.0"     # Enforce minimum uv version; setup-uv reads it too
 default-groups = ["dev"]          # Groups to sync by default
 
 # Resolution
 resolution = "highest"            # highest, lowest, lowest-direct
-prerelease = "if-necessary-or-explicit"
+prerelease = "if-necessary"       # default; also disallow, allow, explicit
+exclude-newer = "7 days"          # Cooldown: skip releases younger than this
 
 # Performance
 compile-bytecode = false
-link-mode = "clone"               # clone (macOS), hardlink (Linux)
+link-mode = "clone"               # default on macOS and Linux; hardlink on Windows
 ```
+
+`exclude-newer` is a supply-chain safeguard, but it also hides brand-new releases: a floor such as
+`ruff>=0.17.8` fails to resolve until that release is older than the cooldown.
 
 ### `[tool.uv.sources]` - Custom Dependency Sources
 
@@ -315,9 +324,9 @@ default = true     # Replaces PyPI
 ```toml
 [dependency-groups]
 dev = [
-    "ruff>=0.16.6",
-    "ty>=0.0.79",
-    "pytest>=9.1.1",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+    "pytest>=9.2.0",
     {include-group = "lint"},
 ]
 lint = ["ruff"]
@@ -325,7 +334,7 @@ test = ["pytest", "coverage"]
 docs = ["sphinx", "furo"]
 ```
 
-`[dependency-groups]` is PEP 735 and supported by uv (and modern pip 25+). For libraries published to PyPI that need broader tooling support, `[project.optional-dependencies]` (extras) remains the portable choice.
+`[dependency-groups]` is PEP 735 and supported by uv (and pip 25.1+). For libraries published to PyPI that need broader tooling support, `[project.optional-dependencies]` (extras) remains the portable choice.
 
 ## CLI Entry Points (`[project.scripts]`)
 
@@ -339,7 +348,7 @@ my-project-admin = "my_project.cli:admin"
 
 Format is `<script-name> = "<module>:<callable>"`. Two requirements:
 
-1. **A build system.** Editable installs (which `uv sync` performs for the current project) need `[build-system]`. Without it, `uv sync` errors with "project requires a build system to install".
+1. **A build system.** Editable installs (which `uv sync` performs for the current project) need `[build-system]`. Without it, `uv sync` succeeds but warns and skips the scripts, and `uv run my-project` then fails with "Failed to spawn".
 
    ```toml
    [build-system]
@@ -394,9 +403,9 @@ uv version --bump minor      # 1.2.3 -> 1.3.0
 uv version --bump major      # 1.2.3 -> 2.0.0
 
 # Publish
-uv publish                   # To PyPI
+uv publish                   # To PyPI (GitHub Actions trusted publishing needs no token)
 uv publish --token <TOKEN>
-uv publish --index testpypi
+uv publish --index testpypi  # needs [[tool.uv.index]] with that name and a publish-url
 
 # Prevent accidental PyPI publish
 # Add to classifiers: "Private :: Do Not Upload"
@@ -413,11 +422,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.0.1   # full version: floating majors stop at v7
-      - run: uv sync --all-groups
-      - run: uv run ty check
+      - uses: astral-sh/setup-uv@v10.4.2   # full version: floating majors stop at v7
+      - run: uv sync --locked --all-groups
+      - run: uv run ty check --output-format github
       - run: uv run ruff check --output-format github
-      - run: uv run ruff format --check
+      - run: uv run ruff format --check --output-format github
       - run: uv run pytest
       - run: uv run lefthook validate
 ```

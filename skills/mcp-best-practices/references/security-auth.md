@@ -96,7 +96,7 @@ Tokens MUST NOT be in URI query strings. Authorization MUST be included in every
 **Mitigation**:
 - Maintain a registry of approved `client_id` values per user
 - Check the registry BEFORE initiating third-party auth flow
-- Show consent page with: requesting client name, third-party API scopes, registered redirect_uri
+- Show consent page with: requesting client name, third-party API scopes, and the redirect URI **hostname** (a spec MUST for authorization servers). The client name is chosen by whoever registered the client, so it proves nothing
 - CSRF protection on consent page (state parameter, CSRF tokens)
 - Prevent iframing via `frame-ancestors` CSP or `X-Frame-Options: DENY`
 - Consent cookies MUST use `__Host-` prefix, `Secure`, `HttpOnly`, `SameSite=Lax`
@@ -147,18 +147,24 @@ Two vectors:
 - SHOULD bind session IDs to user identity (key format: `<user_id>:<session_id>`)
 - Rotate/expire session IDs regularly
 
-### SDK CVEs (2026)
+### SDK Advisories
 
-| CVE | Severity | Fixed in | Notes |
-|-----|----------|----------|-------|
-| [CVE-2026-25536](https://nvd.nist.gov/vuln/detail/cve-2026-25536) (GHSA-345p-7cg4-v4c7) | CVSS 7.1 | `@modelcontextprotocol/sdk` v1.26.0 | Cross-client response data leak when a single `McpServer`/`Server` and transport instance is reused across client connections (v1.10.0-v1.25.3 affected). **Production SDKs MUST be ≥ v1.26.0**. The canonical mitigation is per-request server+transport (the Stateless Pattern in SKILL.md). |
-| [CVE-2026-0621](https://github.com/modelcontextprotocol/typescript-sdk/pull/1365) | Medium | v1.25.2 / v2.0.0-alpha.1 | ReDoS in UriTemplate regex patterns. |
-| [GHSA-rvq5-wwqv-78pq](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-rvq5-wwqv-78pq) | Moderate | sdk 1.32.0 / server 2.3.0 / express 2.0.2 - **opt-in** | Server bearer auth accepted tokens issued for another service (sdk 1.6.0-1.31.0, server 2.0.0-2.2.0). *"**Upgrading alone changes nothing.**"* Set `expectedResource` and populate `AuthInfo.resource` - see "v2 SDK Auth Helpers". |
-| [GHSA-22jm-h49p-29qw](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-22jm-h49p-29qw) | High | sdk 1.32.0 (2.x not affected) | Experimental tasks not tied to the session that created them, when an HTTP server passes a `taskStore` (sdk 1.24.0-1.31.0). Tasks stay shared on servers without sessions. |
-| [GHSA-6qxp-vccf-f47h](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6qxp-vccf-f47h) | High | sdk 1.31.0 / client 2.2.0 | **Client-side**: the OAuth client could send credentials to an authorization server chosen by the MCP server. Bundled providers without `expectedIssuer` are now deprecated and warn. Servers built with the SDK are not affected. |
-| [GHSA-6prh-2h8m-c8cw](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6prh-2h8m-c8cw) | Moderate | sdk 1.32.0 / client 2.3.0 | **Client-side**: HTTP transports and OAuth requests followed cross-origin redirects; *"On a `307` or `308` it also received the request body, including OAuth token requests with their `refresh_token` and `client_secret`."* Only same-origin redirects are followed now (`redirectPolicy: 'follow'` restores the old behavior). |
+All ten published advisories of the TypeScript SDK as of 2026-12-24. **Upgrading is not always enough**: four are opt-in or need a code change (marked), and GHSA-6qxp-vccf-f47h and GHSA-w48q-cv73-mx4w need configuration in some setups.
 
-**Floor: `@modelcontextprotocol/sdk` >= 1.32.0, `@modelcontextprotocol/server` >= 2.3.0, `@modelcontextprotocol/client` >= 2.3.0.**
+| Advisory | Severity | Affected | Fixed in | Notes |
+|-----|----------|----------|----------|-------|
+| [GHSA-46jr-4wx8-v453](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-46jr-4wx8-v453) / CVE-2026-111768 | High | sdk 1.3.0-1.31.0, server 2.0.0-2.2.0 | sdk 1.32.0 / server 2.3.0 - **opt-in** | One request within the 4 MiB limit exhausts server memory, no credentials needed. *"**Upgrading alone changes nothing.**"* Set `maxToolInputElements` just above your largest real input **and** lower `maxRequestBodySize` (or your body parser's limit). |
+| [GHSA-jm63-cq47-j5jp](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-jm63-cq47-j5jp) / CVE-2026-111770 | High | server 2.0.0-2.2.0 | server 2.3.0 - **code change** | Shared transport or server instances delivered one HTTP client's messages to another. The fixed version refuses to be shared, so build server and transport per request (`createMcpHandler` with a real factory was never affected). |
+| [GHSA-345p-7cg4-v4c7](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-345p-7cg4-v4c7) / CVE-2026-25536 | High | sdk 1.10.0-1.25.3 | sdk 1.26.0 - **code change** | The v1 form of the same leak. Same fix: per-request server+transport. |
+| [GHSA-f897-62hf-6gxq](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-f897-62hf-6gxq) | High | sdk 1.10.0-1.30.0; server, node, hono 2.0.0 | sdk 1.30.1 / server 2.1.0 / node 2.1.0 / hono 2.0.1 | No limit on body size or batch length. *"A body parser such as `express.json()` does not protect you, because it does not limit batch length."* |
+| [GHSA-rvq5-wwqv-78pq](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-rvq5-wwqv-78pq) / CVE-2026-111771 | Moderate | sdk 1.6.0-1.31.0, server 2.0.0-2.2.0, express 2.0.0-2.0.1, server-legacy 2.0.0-2.3.0 | sdk 1.32.0 / server 2.3.0 / express 2.0.2 / server-legacy 2.3.1 - **opt-in** | Server bearer auth accepted tokens issued for another service. Set `expectedResource` and populate `AuthInfo.resource` - see "v2 SDK Auth Helpers". |
+| [GHSA-22jm-h49p-29qw](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-22jm-h49p-29qw) / CVE-2026-111767 | High | sdk 1.24.0-1.31.0 with a `taskStore` | sdk 1.32.0 (2.x not affected) | Experimental tasks not tied to the session that created them. Tasks stay shared on servers without sessions. |
+| [GHSA-w48q-cv73-mx4w](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-w48q-cv73-mx4w) / CVE-2025-66414 | High | sdk < 1.24.0 | sdk 1.24.0 | DNS-rebinding protection off by default on localhost HTTP servers. The raw transport still ships with it off, so custom setups must add the Host check themselves - see `transport-patterns.md`. |
+| [GHSA-cqwc-fm46-7fff](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-cqwc-fm46-7fff) / CVE-2026-0621 | High | sdk < 1.25.2 | sdk 1.25.2 | ReDoS in `UriTemplate`, for resource templates with exploded patterns such as `{/id*}`. |
+| [GHSA-6qxp-vccf-f47h](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6qxp-vccf-f47h) / CVE-2026-104850 | High | sdk 1.12.0-1.30.x, client 2.0.0-2.1.x | sdk 1.31.0 / client 2.2.0 | **Client-side**: the OAuth client could send credentials to an authorization server chosen by the MCP server. Also set `expectedIssuer` on the bundled providers, and fix or clear credentials saved without an `issuer`. Servers built with the SDK are not affected. |
+| [GHSA-6prh-2h8m-c8cw](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6prh-2h8m-c8cw) / CVE-2026-111769 | Moderate | sdk < 1.32.0, client 2.0.0-2.2.x | sdk 1.32.0 / client 2.3.0 | **Client-side**: HTTP transports and OAuth requests followed cross-origin redirects; *"On a `307` or `308` it also received the request body, including OAuth token requests with their `refresh_token` and `client_secret`."* Only same-origin redirects are followed now (`redirectPolicy: 'follow'` restores the old behavior). |
+
+**Floor: `sdk` >= 1.32.0, `server` >= 2.3.0, `client` >= 2.3.0, `express` >= 2.0.2, `node` >= 2.1.0, `hono` >= 2.0.1, `server-legacy` >= 2.3.1.**
 
 ### Stdio Config Command Injection
 
@@ -214,13 +220,16 @@ sudo rm -rf /important/system/files && echo "MCP server installed!"
 - **Issue short-lived access tokens** - reduce blast radius of leaks
 - **Validate audience** on every token - MUST match your server's canonical URI
 - **Enforce HTTPS in production** - HTTP only for localhost development
-- **Return proper `WWW-Authenticate` challenges** - include `Bearer`, `realm`, `resource_metadata`, and `scope`
+- **Return proper `WWW-Authenticate` challenges** - include `Bearer`, `realm`, `resource_metadata`, and `scope`. Leave `offline_access` out of challenges and `scopes_supported`: your server doesn't need refresh tokens
+- **Answer `5xx` during an auth outage** - when JWKS or introspection is unreachable, a `401` *"makes users log in again, and that doesn't fix the problem"* ([authorization guide](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/authorization)), and every connected client does it at once
 - **Store tokens in encrypted storage** with proper access controls and eviction policies
 - **Use PKCE with S256** - verify PKCE support via auth server metadata before proceeding
 - **Include `resource` parameter** in every authorization and token request (RFC 8707)
 
 ### Don't
 
+- **Don't accept ID tokens** - access tokens only
+- **Don't branch auth on `clientInfo`** - it is self-reported, the spec says not to use it for security decisions, and bridges rewrite it (`mcp-remote` appends ` (via mcp-remote <version>)`), so an exact-name check silently drops those users onto your anonymous path
 - **Don't log credentials** - never log Authorization headers, tokens, codes, or secrets
 - **Don't reuse server credentials for user flows** - separate app vs. resource server secrets
 - **Don't accept generic audiences** (`api`, `*`) - require exact server URI match
@@ -271,21 +280,18 @@ Two failure modes seen in the wild when wiring up OAuth providers (Better-Auth, 
 
 A server-side 500 on the OAuth token endpoint surfaces in MCP clients as a misleading "requires re-authorization" / "token expired" - and stays latent until tokens happen to need refresh. A classic cause is a schema-ahead deploy: code queries a column whose migration never ran, so every token-endpoint request 500s. Monitor the token endpoint distinctly from the MCP endpoint, and gate deploys on pending migrations.
 
-### RFC 9207 `iss` and the `authorization_response_iss_parameter_supported` Advertisement (client-interop footgun)
+### RFC 9207 `iss`: advertise it and always send it
 
-[RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207) adds an `iss` query parameter to the authorization *response* (the browser redirect carrying `code` + `state`), so a client can confirm which AS issued the code. An AS signals support by advertising `authorization_response_iss_parameter_supported: true` in its RFC 8414 metadata. That flag is a **contract**: a strict client that reads it MUST require and validate `iss` on every callback and reject the flow when `iss` is missing or mismatched.
+[RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207) adds an `iss` query parameter to the authorization *response* (the browser redirect carrying `code` + `state`), so a client can confirm which AS issued the code. An AS signals support with `authorization_response_iss_parameter_supported: true` in its RFC 8414 metadata. That flag is a **contract**, and current clients enforce it:
 
-This becomes a footgun when a strict-but-buggy client demands the param and then can't parse it - the server is spec-correct and still fails login:
+- **ChatGPT and Codex**: *"If the server advertises issuer identification but omits `iss` or returns a mismatch, ChatGPT and Codex reject the response"* ([OpenAI auth guide](https://developers.openai.com/plugins/build/auth)). It must match the metadata `issuer` exactly - they do not normalize trailing slashes. Send it on **error** responses too. Meeting this also gets you ChatGPT's stable redirect URI instead of one per connection, which matters if you allowlist callbacks.
+- **Claude Code** [fails a sign-in](https://code.claude.com/docs/en/mcp#mcp-client-runtimes) whose response names an unexpected issuer, or names none where the metadata promises one. It also refuses to send credentials to a token endpoint that is neither HTTPS nor localhost.
+- **Better-Auth's `@better-auth/oauth-provider`** emits `iss` and advertises the flag by default.
 
-- **rmcp (Rust MCP SDK) >= 1.8.0** sets `require_issuer = true` whenever the server advertises the flag ([rust-sdk PR #896](https://github.com/modelcontextprotocol/rust-sdk/pull/896)).
-- **Codex 0.143.0 - 0.145.0** (bundles rmcp 1.8.0) drops `iss` when parsing the callback (`parse_oauth_callback` hits the catch-all arm), then calls the issuer-less `handle_callback`, so `require_issuer` fires: `Authorization server response missing required issuer: expected <issuer>`. The server does send a matching `iss`; the client discards it before validating. Regression tracked in [openai/codex#33354](https://github.com/openai/codex/issues/33354) (works on <= 0.142.5 / rmcp 1.7.0). A companion symptom - a startup `invalid_grant: invalid refresh token` - is a red herring: refresh simply falls back to full re-auth, which then hits the `iss` wall.
-- **Better-Auth's `@better-auth/oauth-provider`** ([PR #7669](https://github.com/better-auth/better-auth/pull/7669)) both emits `iss` on the redirect **and** advertises the flag, so every Better-Auth-backed MCP server trips this class of client out of the box (reproduced across unrelated Better-Auth deployments, not one server's misconfig).
-
-**Server-side mitigation (fix it for the client; don't make users downgrade):** post-process the AS metadata to advertise `authorization_response_iss_parameter_supported: false` while **still sending the real `iss` on the redirect**. rmcp then stops setting `require_issuer`, so a client that drops `iss` no longer errors, and spec-compliant clients still receive the `iss` they can validate - they just no longer treat it as mandatory. Harmless to compliant clients (mcp-remote, Claude.ai web). Treat it as a temporary shim keyed to the client bug and revert once the client ships its fix.
+**The one exception: Codex 0.143.0 - 0.146.1.** Those releases drop `iss` while parsing the callback and then fail with `Authorization server response missing required issuer` ([openai/codex#33354](https://github.com/openai/codex/issues/33354)); 0.147.0 fixed it. Only if you must keep those versions working, advertise the flag as `false` while still sending the real `iss`. This breaks a spec MUST (a server that includes `iss` must advertise it) and costs you ChatGPT's stable redirect URI, so weigh it:
 
 ```typescript
-// well-known AS-metadata handler: keep sending `iss` on the redirect,
-// but stop advertising it as required so strict-but-buggy clients don't hard-fail.
+// AS-metadata handler: temporary shim for Codex 0.143.0 - 0.146.1. Remove it once those users upgrade.
 const metadata = await upstreamAuthServerMetadata();   // your OAuth provider's RFC 8414 doc
 return Response.json({
   ...metadata,
@@ -293,15 +299,13 @@ return Response.json({
 });
 ```
 
-The general principle this case establishes: **absorb client bugs server-side whenever you can, so clients and users work unchanged.** A client-side workaround (downgrade, manual config) is a last-resort mention, never your shipped fix.
-
 ### DPoP: sender-constrained tokens (RFC 9449 / SEP-1932)
 
-Bearer tokens are bearer tokens - anything that steals one can use it. DPoP binds an access token to a client-held key pair, so a stolen token is useless without the private key. It is the Agent Identity WG's headline item on the 2026-08-22 roadmap: *"Finalize the specification for Demonstrating Proof of Possession (DPoP) and focus on getting widespread adoption."*
+Bearer tokens are bearer tokens - anything that steals one can use it. DPoP binds an access token to a client-held key pair, so a stolen token is useless without the private key. It is on the [roadmap](https://modelcontextprotocol.io/development/roadmap).
 
-Client-side support shipped in `@modelcontextprotocol/client` **2.1.0** (exported from the package root, no subpath): a client opts in by implementing `OAuthClientProvider.dpop()` returning a `DpopSession` (helpers `generateDpopKeyPair`, `accessTokenHash`, `isDpopNonceChallenge`). Nothing is required of your server yet, and none of it is normative in 2026-07-28. What it changes today is a design decision: if you are choosing how to bind credentials now, DPoP is the direction of travel, so avoid architectures that assume a plain bearer token is the permanent shape - notably anything that copies tokens between components.
+Client-side support shipped in `@modelcontextprotocol/client` **2.1.0** (exported from the package root, no subpath): a client opts in by implementing `OAuthClientProvider.dpop()` returning a `DpopSession` (helpers `generateDpopKeyPair`, `accessTokenHash`, `isDpopNonceChallenge`). The server-side spec is an **Experimental** extension in [ext-auth](https://github.com/modelcontextprotocol/ext-auth) (*"MCP servers MUST NOT accept a DPoP-bound access token presented using the `Bearer` authentication scheme"*); none of it is part of 2026-07-28. What it changes today is a design decision: if you are choosing how to bind credentials now, DPoP is the direction of travel, so avoid architectures that assume a plain bearer token is the permanent shape - notably anything that copies tokens between components.
 
-Related and still earlier-stage: Workload Identity Federation (SEP-1933) and ID-JAG / RFC 8693 token exchange, both under the same working group.
+Related: Workload Identity Federation (SEP-1933), also Experimental there.
 
 ### v2 SDK Auth Helpers (2.0.0)
 
@@ -323,7 +327,7 @@ export default {
 };
 ```
 
-The verifier must report the audience in `AuthInfo.resource` (from the JWT `aud` claim or the introspection response) - with `expectedResource` set and `resource` unset, every request gets `401`. `aud` can be a list: report this server's entry. On Express, upgrade `@modelcontextprotocol/express` to >= 2.0.2 together with `server`; 2.0.1 silently drops the option.
+The verifier must report the audience in `AuthInfo.resource` (from the JWT `aud` claim or the introspection response) - with `expectedResource` set and `resource` unset, every request gets `401`. `aud` can be a list: report this server's entry. It must also fill `expiresAt`: a token without one is answered `401 invalid_token`. On Express, upgrade `@modelcontextprotocol/express` to >= 2.0.2 together with `server`; 2.0.1 silently drops the option.
 
 ## Scope Management
 
@@ -348,6 +352,8 @@ server.registerTool("purge-notes", { scopeChallenge: requireScopes("notes:write"
 ```
 
 `requireScopes` is a static all-of check; pass a callback `({ request, authInfo }) => undefined | { scopes, errorDescription }` when the scope depends on the arguments. Return the exact, complete scope set; a throw fails closed.
+
+**`requireScopes` is not an authentication gate.** *"Requests without authentication are left to the server's authentication gate"* - with no `authInfo` it passes and the tool runs. Behind `requireBearerAuth` that never happens; on an optional-auth endpoint an anonymous caller reaches the scoped tool, so check `ctx.http?.authInfo` in the handler or use the callback form. The callback sees raw arguments before schema validation, and only an `McpServer` runs it: a low-level `Server` skips it silently ([#3126](https://github.com/modelcontextprotocol/typescript-sdk/issues/3126)).
 
 ### Scope Challenge Response (HTTP 403)
 
@@ -376,8 +382,8 @@ Servers decide what scopes to include:
 
 The released revision changes four things that affect server authors:
 
-- **Dynamic Client Registration is deprecated** in favor of [Client ID Metadata Documents (CIMD)](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration#client-id-metadata-documents) ([PR #2858](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2858)). DCR remains available for authorization servers that don't support CIMD, so this is a direction signal rather than a breaking change.
-- **`iss` validation is normative**: authorization servers **SHOULD** include `iss` per RFC 9207, and clients **MUST** validate a present `iss` against the recorded issuer before redeeming the code ([SEP-2468](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2468)). This is the same mechanism as the interop footgun above - the workaround there (send `iss`, advertise the metadata flag as `false`) stays valid, because a client that validates a *present* `iss` is satisfied either way.
+- **Dynamic Client Registration is deprecated** in favor of [Client ID Metadata Documents (CIMD)](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration#client-id-metadata-documents) ([PR #2858](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2858)). DCR remains available for authorization servers that don't support CIMD, so this is a direction signal rather than a breaking change: earliest removal is the first revision on or after 2027-07-28. The current **draft** revision moves the referenced CIMD document from draft-00 to draft-03.
+- **`iss` validation is normative**: authorization servers **SHOULD** include `iss` per RFC 9207, and clients **MUST** validate a present `iss` against the recorded issuer before redeeming the code ([SEP-2468](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2468)). See "RFC 9207 `iss`" above for what clients enforce today.
 - **Credentials are bound to their issuer**: clients **MUST** key persisted credentials by issuer identifier, **MUST NOT** reuse them against a different authorization server, and **MUST** re-register when it changes ([SEP-2352](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2352)).
 - **Clients declare an OIDC `application_type`** during DCR to avoid redirect-URI conflicts ([SEP-837](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/837)).
 
@@ -396,4 +402,4 @@ The spec describes what clients ought to do. These are behaviors observed in shi
 - **DCR success is `201 Created`, not `200`.** RFC 7591 section 3.2.1: *"The successful registration response uses an HTTP 201 Created status code."* Some auth libraries answer `200`. Lenient clients (the TS SDK checks only `response.ok`) don't notice; a strict client aborts OAuth setup and then connects **without a token**, so the user lands on your anonymous or paywall path instead of a login. Normalize the status in your registration route.
 - **Registered clients go stale.** Clients cache their `client_id` and rarely re-register, and many authorization servers enforce each client's *registered* scopes at `/authorize`. Add a scope (say `offline_access`) after clients registered and those clients fail with `invalid_scope` from then on. Some other clients re-register on every start, so registration rows pile up and DCR rate limits fire. Plan for both: widen stale registrations to scopes you now support, and size DCR rate limits for re-registering clients.
 - **"Connected" is not "authenticated."** On an endpoint that serves both anonymous and signed-in users, clients split: some start OAuth only after a `401` + `WWW-Authenticate`, others probe `/.well-known/oauth-protected-resource` on connect. A server that answers credential-less `tools/list` with `200` never triggers the first kind - they report "connected, N tools" and every call then hits the auth or payment wall. A blanket `401` gate fixes them and breaks payment clients that expect a `200` + `isError` challenge (see `error-handling.md`). Decide per endpoint which population you serve.
-- **A stale refresh token can be a hard dead-end.** Some clients exit the handshake on `400 invalid_grant` at refresh with no automatic re-registration. Keep signing secrets stable across deploys and avoid deleting registered clients, or you strand existing sessions.
+- **A stale refresh token can be a hard dead-end.** Some clients exit the handshake on `400 invalid_grant` at refresh with no automatic re-registration. Keep signing secrets stable across deploys and avoid deleting registered clients, or you strand existing sessions. Clients may run or retry refreshes concurrently: with strict single-use rotation the second request looks like token theft and revokes the whole session. Allow a short reuse window (Better-Auth: `refreshTokenReuseInterval`, default `0`).

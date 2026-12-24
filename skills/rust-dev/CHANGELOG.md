@@ -7,6 +7,44 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-24
+
+### Added
+
+- references/dev-environment.md: a cooldown on new releases with `registry.global-min-publish-age` (Rust 1.100) and its one-off override; Cargo's own lints fail a `build.warnings = "deny"` build; `cargo build -v` prints why a unit is stale; `build.profile` (1.101); kache leaves crates that use sqlx uncached when `DATABASE_URL` is set, removes a dependency's old units after a lockfile change, and can read a host store through `KACHE_READONLY_STORE`.
+- references/releasing.md: the glibc and macOS floor of a release binary (`--target ...-gnu.2.17`, `MACOSX_DEPLOYMENT_TARGET`), because `ubuntu-latest` is now Ubuntu 26.04 and Zig's defaults change with Zig; `trim-paths = "object"` in `[profile.dist]` (1.101); a README edit counts as a packaged file for release-plz; a release that fails before the tag stays armed.
+- references/async-basics.md: a timeout does not reach a child's own children, so put the child in a process group and signal the group.
+- references/crate-shortlist.md: sqlx needs a `tls-*` feature for a database that requires TLS; `jiff-sqlx` with `FromRow` and `bind`; `Timestamp + 1.day()` panics.
+- references/traits-and-generics.md: `FromStr`, which the skill never mentioned.
+- references/project-shape.md: Cargo 1.101 fetches git dependencies with the `git` CLI when it is installed.
+- SKILL.md: `std::mem::DropGuard` and `trim_prefix`/`trim_suffix` (1.100) in "Recent sugar".
+
+### Changed
+
+- SKILL.md and references/crate-shortlist.md: `jiff` replaces `chrono` as the default for dates and times. jiff 1.0 shipped on 2026-11-15, and chrono is unmaintained (RUSTSEC-2026-0543).
+- Rust 1.101.0: `rust-toolchain.toml` pin bumped from 1.99.1.
+- references/dev-environment.md: kache re-verified against 2.6.0 (pin was 2.0.0). The key schema moved to 34 in 2.1.1 and 35 in 2.2.0, so a minor or patch upgrade can cost a cold build; entries written before 2.6.0 hold the values of variables read with `env!`; the CI write rule, S3 read errors, service upgrades, and what the daemon takes from its environment are restated from the current docs; the size limit does not count bytes held by `target/`; the action example is pinned to 2.6.0, and the action does not cache executables by default.
+- references/dev-environment.md: `unused_dependencies` replaces `cargo machete` as the first tool for unused dependencies.
+- references/releasing.md: `cargo install` uses the packaged `Cargo.lock` by default since 1.100; GitHub has retired the macOS 14 image, and dist 0.34.0's `ubuntu-22.04` image is next, on 2027-04-17.
+- references/testing.md: run a Windows job on the pull request that touches the code, not only on `main`.
+- SKILL.md: the error default for app code notes that an axum handler needs an `IntoResponse` error type.
+- Date stamps re-verified to December 2026: rustfmt `imports_granularity`/`group_imports` still unstable, and `cfg_select!` arms are not formatted on stable.
+
+### Fixed
+
+- references/dev-environment.md and references/project-shape.md: Cargo's lint system was described as nightly-only. It is stable since 1.100, and `missing_lints_inheritance` warns about a member that forgot `[lints] workspace = true`.
+- references/project-shape.md: the feature-flags example did not parse, because `tokio?/rt-multi-thread` needs `tokio` declared as an optional dependency; the workspace member now uses every inherited field the root declares.
+- references/traits-and-generics.md: the `impl TryFrom<&str>` example fails clippy 1.101 under the skill's own lint table (`try_from_instead_of_from_str`).
+- references/releasing.md: release-plz users were told to add `rust-lang/crates-io-auth-action` for Trusted Publishing. release-plz fetches the token itself, and its docs say not to.
+- references/crate-shortlist.md: `cargo install --locked sqlx-cli` works; `serde_yml` is archived and deprecated and is no longer offered; the broken-pipe recipe must not turn a failed run into exit code 0.
+- references/dev-environment.md: mold links macOS programs since 3.1.0 (beta); both sccache quotes, the `cargo audit` quote and the 1.98.1 quote now match their sources; stale artifacts sit under `target/debug/build` since 1.100, a layout `cargo-sweep` has no release for.
+- references/performance.md: a plain release build lacks debug info rather than symbols; `--no-rosegment` is a linker argument, not a `cargo flamegraph` flag; CodSpeed needs no import rename.
+- references/async-basics.md: `block_in_place` also panics inside a `LocalSet`.
+- references/testing.md: `cargo nextest bench` is still experimental.
+- references/project-shape.md: the single-colon `cargo:KEY=VALUE` form is not deprecated; it is the one to use below MSRV 1.77.
+
+Verified against: rust@1.101.0, tokio@1.55.0, sqlx@0.9.1, jiff@1.1.1, kache@2.6.0, release-plz-action@0.5.149, cargo-zigbuild@0.25.1
+
 ## [0.9.0] - 2026-11-05
 
 ### Added
