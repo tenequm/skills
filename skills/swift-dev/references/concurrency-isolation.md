@@ -185,7 +185,7 @@ final class Poller {
 }
 ```
 
-Task-local values are cleared on entry; escaping `self` still traps. This replaces `nonisolated(unsafe)` mirror copies of cleanup state.
+On a `@MainActor` class this back-deploys to every OS this skill targets; on an actor, or a class isolated to another global actor, it needs iOS 18.4 / macOS 15.4 (`isolated deinit is only available in macOS 15.4.0 or newer`). Task-local values are cleared on entry; escaping `self` still traps. This replaces `nonisolated(unsafe)` mirror copies of cleanup state.
 
 ## Sendable
 

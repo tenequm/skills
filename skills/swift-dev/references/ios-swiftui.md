@@ -2,7 +2,7 @@
 
 iPhone-specific SwiftUI: the app/scene lifecycle, navigation and presentation, toolbars, text input, opening Settings, Liquid Glass, UIKit bridging, background refresh, and what changes when you rebuild with the iOS 27 SDK.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every code block compiled with `swiftc -emit-sil` against the iOS 27.0 SDK (`-target arm64-apple-ios26.0 -swift-version 6`, with and without `-default-isolation MainActor`); APIs and availability read from the SDK's SwiftUI `.swiftinterface`; the `@State` source break reproduced in an `xcodebuild` build; `TimelineSchedule`, `lineHeight` and `LineHeight` factories read from the SwiftUI and CoreText interfaces. 2026-10-13: the item-driven dialogs, the background-refresh scheduler and the SwiftUI 27 block compiled the same way (iOS 26 and 27 targets, with and without MainActor default isolation); availability read from the SwiftUI, SwiftUICore, BackgroundTasks and UIKit 27.0 SDK files. 2026-10-24: the iPhone Duo block and the extra 27 modifiers compiled with `swiftc -emit-sil` against the iOS 27.1 SDK (Xcode 27.1, `-target arm64-apple-ios27.1`, with and without MainActor default isolation).
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every code block compiled with `swiftc -emit-sil` against the iOS 27.0 SDK (`-target arm64-apple-ios26.0 -swift-version 6`, with and without `-default-isolation MainActor`); APIs and availability read from the SDK's SwiftUI `.swiftinterface`; the `@State` source break reproduced in an `xcodebuild` build; `TimelineSchedule`, `lineHeight` and `LineHeight` factories read from the SwiftUI and CoreText interfaces. 2026-10-13: the item-driven dialogs, the background-refresh scheduler and the SwiftUI 27 block compiled the same way (iOS 26 and 27 targets, with and without MainActor default isolation); availability read from the SwiftUI, SwiftUICore, BackgroundTasks and UIKit 27.0 SDK files. 2026-10-24: the iPhone Duo block and the extra 27 modifiers compiled with `swiftc -emit-sil` against the iOS 27.1 SDK (Xcode 27.1, `-target arm64-apple-ios27.1`, with and without MainActor default isolation). 2026-12-24 (Xcode 27.3): `ToolbarContent.hidden`, the reserved-region call and the transcript block compiled for iOS; bar behavior on iPhone Duo read from Apple's articles.
 
 ## Contents
 - App, WindowGroup and scenePhase
@@ -194,7 +194,7 @@ struct EditableHeader: View {
 }
 ```
 
-- **Hide a toolbar item with `if`, not by hiding its view.** `ToolbarContent.hidden(_:)` is macOS-only - on iOS it fails with `'hidden' is unavailable in iOS`. Hiding the button inside a `ToolbarItem` leaves an empty glass capsule.
+- **Hide a toolbar item, not its view**: `.hidden(_:)` on the `ToolbarItem` (iOS 26.4+ in the 27.3 SDK; early Xcode 27 SDKs marked it unavailable on iOS), or `if` below that. Hiding the button inside a `ToolbarItem` leaves an empty glass capsule.
 - With Liquid Glass, items sharing a placement are grouped on one glass background. Separate groups with `ToolbarSpacer(.fixed, placement: .topBarTrailing)` (iOS 26+); take one item off the shared background with `.sharedBackgroundVisibility(.hidden)` (iOS 26+). Apple's guidance: icons rather than text for common actions, and do not mix text and icons in one group.
 - **Overflow (iOS 27+)**: `ToolbarOverflowMenu { ... }` sends secondary actions (archive, delete) straight to the overflow menu, and `.visibilityPriority(.low)` on a `ToolbarItem` makes it the first to move there when space runs out (see `Inbox` below).
 
@@ -291,7 +291,9 @@ struct NotesSplit: View {
 }
 ```
 
-- `GeometryProxy.reservedRegions(kind:)` returns the regions another entity reserves (`ReservedRegion.Kind.occlusion`, and the hinge's division) and `.division`) so content can avoid them; UIKit has `UIView.ReservedRegion`, `UIArrangementViewController` and `UIHingeInteraction`.
+- `GeometryProxy.reservedRegions(kind:)` returns the regions to keep content out of: `.occlusion` (a camera) and `.division` (the fold). The fold's region is active only while the phone is partly open; pass `options: .includeInactive` to get it when flat. UIKit has `UIView.ReservedRegion`, `UIArrangementViewController` and `UIHingeInteraction`.
+- **Bars move to the side.** Built with Xcode 27.1 or later, toolbars and tab bars appear as a vertical strip on the outer display and on the inner one in landscape. Give every toolbar item an icon and a title: text-only and custom-view items stay in the horizontal bar. `.axisBehavior(.horizontalOnly)` stops an item that switches between text and icon from jumping, `.toolbarVerticalBehavior(.disabled)` turns the strip off for a view, and `@Environment(\.toolbarVerticalEdge)` tells custom layouts where it is ([Apple](https://developer.apple.com/documentation/technologyoverviews/adjusting-bar-behavior-on-iphone-duo)).
+- Lay out from the container's size and size classes, never from the device idiom, orientation or screen bounds, and avoid placing `ArrangementView` inside a list, scroll view or navigation split view ([Apple](https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo)).
 - `CameraCaptureAccessory` (with `.sceneAccessory { ... }`, iOS 27.1) presents content during camera capture.
 - Preview it with the canvas's Display group or the `iPhone Duo` simulator (ios-devices-and-signing.md). App Store Connect: "Starting April 2027, any apps or games submitted will need to include screenshots for iPhone Duo."
 
@@ -600,6 +602,31 @@ struct TranscriptView: View {
 - **Pulse a `Canvas` through an outer modifier.** Animating a value the `Canvas` closure reads re-runs the drawing every frame; keep its inputs constant and animate `.opacity` on the view instead.
 - **`.lineHeight(.exact(points:))` (iOS 26+) does not scale with Dynamic Type** - use `.multiple(factor:)`.
 - **Trimming old rows makes a list jump.** `.scrollTargetLayout()` on the stack plus `.scrollPosition(id:anchor: .top)` keeps the visible row in place when earlier rows are removed.
+- **Follow the end of a streaming chat** until the user scrolls away (observed working in a shipping app; the code below compiles). Decide from the scroll phase, not from geometry alone: a row that grows in place otherwise stops the following.
+  ```swift
+  struct Transcript: View {
+      let lines: [String]
+      @State private var follows = true
+      @State private var nearEnd = true
+
+      var body: some View {
+          ScrollView {
+              LazyVStack(alignment: .leading) { ForEach(lines.indices, id: \.self) { Text(lines[$0]) } }
+          }
+          .defaultScrollAnchor(.bottom, for: .initialOffset)
+          .defaultScrollAnchor(.bottom, for: .alignment)
+          .defaultScrollAnchor(follows ? .bottom : nil, for: .sizeChanges)
+          .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY >= $0.contentSize.height - 40 } action: { nearEnd = $1 }
+          .onScrollPhaseChange { _, phase in
+              switch phase {
+              case .tracking, .interacting: follows = false
+              case .idle: follows = nearEnd
+              default: break
+              }
+          }
+      }
+  }
+  ```
 - Cap a dense layout with `.dynamicTypeSize(...DynamicTypeSize.accessibility2)` rather than letting the largest sizes break it, honour `accessibilityReduceMotion`, and merge a row's texts into one VoiceOver element with `.accessibilityElement(children: .combine)`.
 - Check the largest sizes in the simulator: `xcrun simctl ui <udid> content_size accessibility-extra-extra-extra-large`, then `xcrun simctl io <udid> screenshot` (see ios-devices-and-signing.md).
 

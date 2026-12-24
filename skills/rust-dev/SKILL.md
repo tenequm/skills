@@ -2,10 +2,10 @@
 name: rust-dev
 description: Day-1 guide to building well in Rust - ownership, errors as values, String vs &str, Box/Rc/Arc, anyhow vs thiserror, and a crate shortlist (tokio, serde, axum, sqlx). Use when starting a Rust project, fighting the borrow checker, or picking crates.
 metadata:
-  version: "0.9.0"
+  version: "0.10.0"
   categories: "development"
   topics: "rust, ownership, cargo, crates, tokio"
-  upstream: "rust@1.99.1, tokio@1.54.1, axum@0.8.9, reqwest@0.13.5, sqlx@0.9.0, jiff@0.2.39, kache@2.0.0, dist@0.34.0, release-plz-action@0.5.148, cargo-zigbuild@0.24.1, insta@1.49.0"
+  upstream: "rust@1.101.0, tokio@1.55.0, axum@0.8.9, reqwest@0.13.5, sqlx@0.9.1, jiff@1.1.1, kache@2.6.0, dist@0.34.0, release-plz-action@0.5.149, cargo-zigbuild@0.25.1, insta@1.49.0"
   openclaw:
     homepage: https://github.com/tenequm/skills/tree/main/skills/rust-dev
     emoji: "🦀"
@@ -140,7 +140,7 @@ One-line answers to the choices that come up first.
 | `RefCell<T>` vs `Mutex<T>` | `Mutex<T>` (or `RwLock<T>`) | Same reason: works in async/threads, while `RefCell` does not |
 | `Option<T>` vs `Result<T, E>` | `Option<T>` for "no value", `Result<T, E>` for "failed for a reason" | If the absence carries meaning the caller should handle, `Result` |
 | `dyn Trait` vs `impl Trait` / `<T: Trait>` | Generic (`<T: Trait>` or `impl Trait`) - static dispatch | `Box<dyn Trait>` when you need a heterogeneous collection (`Vec<Box<dyn Animal>>`) |
-| Errors in app code | `anyhow::Result<T>` everywhere | - |
+| Errors in app code | `anyhow::Result<T>` | A typed error where a caller must branch on it. An axum handler needs one that implements `IntoResponse`, which `anyhow::Error` does not |
 | Errors in library code | `thiserror`-derived enum | Never `Box<dyn Error>` in public library APIs - forces callers to downcast |
 | `&self` vs `&mut self` vs `self` | `&self` for getters, `&mut self` for setters, `self` for builders/consuming ops | - |
 | Module layout | Inline modules until a file gets long, then split | One module = one file is a Java/C# instinct, not a Rust one |
@@ -181,7 +181,7 @@ let Some(name) = user.name else { return Err(anyhow!("no name")); };
 
 **Derive macros.** `#[derive(Debug, Clone, PartialEq)]` gets you 80% of the boilerplate for free. Add `#[derive(Serialize, Deserialize)]` for JSON.
 
-**Recent sugar.** Stabilized features worth knowing, newest first: `bool::ok_or` and `ok_or_else` (1.98) turn a condition straight into a `Result` (`ready.ok_or(Error::NotReady)?`). `cfg_select!` is a compile-time `match` over `cfg` predicates, replacing most uses of the `cfg-if` crate, and `if let` guards work on `match` arms (`match x { Some(v) if let Ok(n) = v.parse::<i32>() => ... }`) - both 1.95. `assert_matches!` and `debug_assert_matches!` (1.96) assert on a pattern rather than equality, which is the natural assertion for an enum. Two older ones you will see constantly and should not mistake for exotic: **let-chains** (`if let Some(x) = a && x > 3 { ... }`), stable in edition 2024 since 1.88, and **async closures** (`async || { ... }`, with the `AsyncFn` family of bounds), stable since 1.85.
+**Recent sugar.** Newest first (raise `rust-version` before using one): `std::mem::DropGuard` runs a closure on every way out of a scope (`let _guard = DropGuard::new(dir, cleanup);`), and `trim_prefix`/`trim_suffix` return the string unchanged when the affix is absent - both 1.100. `bool::ok_or` and `ok_or_else` (1.98) turn a condition straight into a `Result` (`ready.ok_or(Error::NotReady)?`). `cfg_select!` is a compile-time `match` over `cfg` predicates, replacing most uses of the `cfg-if` crate, and `if let` guards work on `match` arms (`match x { Some(v) if let Ok(n) = v.parse::<i32>() => ... }`) - both 1.95. `assert_matches!` and `debug_assert_matches!` (1.96) assert on a pattern rather than equality, natural for an enum. Two older ones: **let-chains** (`if let Some(x) = a && x > 3 { ... }`), stable in edition 2024 since 1.88, and **async closures** (`async || { ... }`, with the `AsyncFn` family of bounds), stable since 1.85.
 
 ## Coming From X, Here Is What Bites You
 
@@ -234,7 +234,7 @@ These cover most real apps. Add them as needed; they are not all required.
 | `tracing` + `tracing-subscriber` | Structured logging. The default for any async code (replaces `log`) |
 | `axum` | Web framework. Built on `tokio` + `hyper` + `tower`. The 2026 default |
 | `sqlx` | Database access. Async, compile-time checked queries. PostgreSQL, MySQL, SQLite |
-| `chrono` | Dates and times. The maintainer announced soft-deprecation in Jan 2026 and recommends `jiff` for new code. `jiff` (BurntSushi) is the successor but still pre-1.0 as of November 2026 (0.2.x, with the 1.0 tracking issue open and no date); blessed.rs now "weakly recommend[s] jiff" and names `time` as the other well-integrated option. Pick `chrono` for `serde`/`sqlx` integration today, `jiff` if you can tolerate pre-1.0 churn |
+| `jiff` | Dates and times, 1.x since November 2026. `chrono`, which most older tutorials use, is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)): keep it only where another crate's API exposes its types |
 
 See `references/crate-shortlist.md` for one minimal example each.
 
@@ -296,8 +296,7 @@ unreachable_pub = "warn"
 [lints.clippy]
 all = { level = "deny", priority = -1 }
 # Idiomatic helpers
-# Note: uninlined_format_args moved to clippy::pedantic (allow-by-default)
-# during the 1.89/1.90 cycle, so an explicit warn keeps the nudge active.
+# uninlined_format_args is in clippy::pedantic (off by default): opt in
 uninlined_format_args         = "warn"
 semicolon_if_nothing_returned = "warn"
 implicit_clone                = "warn"
@@ -316,7 +315,7 @@ style_edition = "2024"
 edition       = "2024"
 ```
 
-That is enough. rustfmt's defaults are good. Some teams add `use_small_heuristics = "Max"` to keep more code on single lines. Fancy options like `imports_granularity` and `group_imports` are still nightly-only as of November 2026 (rustfmt tracking issues #4991 and #5083), and rustfmt does not format the arms of a `cfg_select!` on stable yet.
+That is enough. rustfmt's defaults are good. Some teams add `use_small_heuristics = "Max"` to keep more code on single lines. Fancy options like `imports_granularity` and `group_imports` are still nightly-only as of December 2026 (rustfmt tracking issues #4991 and #5083), and rustfmt does not format the arms of a `cfg_select!` on stable yet.
 
 Run `cargo fmt` before you start editing (or commit any pre-existing drift on its own) so formatting noise stays out of your diff, and make `cargo fmt --check` its own CI step.
 
@@ -326,7 +325,7 @@ Pins the toolchain per project so everyone on the team uses the same Rust - but 
 
 ```toml
 [toolchain]
-channel    = "1.99.1"
+channel    = "1.101.0"
 components = ["rustfmt", "clippy", "rust-src"]
 profile    = "minimal"
 ```
@@ -365,7 +364,7 @@ my-app/
 
 Inline modules with `mod { ... }` until a file gets long, then split. Do not pre-split.
 
-**Everything is private by default**, including to a parent module. `mod config;` makes the module exist; it does not make anything inside it reachable. That is the source of the most common early "why can't I call this" error, and the fix is a visibility keyword on the item (and on the module, if it is nested): `pub` exposes it to the outside world, `pub(crate)` exposes it only within your own crate. `pub(crate)` is the right default for anything that is not part of a library's published API - it is what lets the `unreachable_pub` lint in the table below tell you something useful.
+**Everything is private by default**, including to a parent module. `mod config;` makes the module exist; it does not make anything inside it reachable. That is the source of the most common early "why can't I call this" error, and the fix is a visibility keyword on the item (and on the module, if it is nested): `pub` exposes it to the outside world, `pub(crate)` exposes it only within your own crate. `pub(crate)` is the right default for anything that is not part of a library's published API - it is what lets the `unreachable_pub` lint in the table above tell you something useful.
 
 **Naming an item in another module** is the next error after visibility (`unresolved import`). A path starting with `crate::` is absolute from your crate root, `super::` is the parent module, and `self::` the current one: `use crate::config::Config;` works from anywhere in the crate, `use super::helper;` from a child module. `pub use` re-exports an item at a shorter path - `pub use crate::api::users::User;` in `lib.rs` lets callers write `my_lib::User` without seeing your internal layout.
 

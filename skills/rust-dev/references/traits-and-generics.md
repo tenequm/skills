@@ -182,15 +182,27 @@ let id: UserId = 42.into();         // uses From above
 let id = UserId::from(42);          // same thing
 
 // Fallible version
-impl TryFrom<&str> for UserId {
-    type Error = std::num::ParseIntError;
-    fn try_from(s: &str) -> Result<Self, Self::Error> {
+impl TryFrom<i64> for UserId {
+    type Error = std::num::TryFromIntError;
+    fn try_from(n: i64) -> Result<Self, Self::Error> {
+        Ok(UserId(n.try_into()?))
+    }
+}
+
+let id = UserId::try_from(42_i64)?;
+
+// From a string: implement FromStr, and `.parse()` works
+impl std::str::FromStr for UserId {
+    type Err = std::num::ParseIntError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         Ok(UserId(s.parse()?))
     }
 }
 
-let id: UserId = "42".try_into()?;
+let id: UserId = "42".parse()?;
 ```
+
+For strings the standard trait is `FromStr`, not `TryFrom<&str>`: it is what `.parse()` calls, and since Rust 1.101 clippy's `try_from_instead_of_from_str` (in the default `style` group) flags the `TryFrom<&str>` form.
 
 This is also how `?` converts error types: `?` calls `.into()` on the inner error, which uses your `From` impls.
 
@@ -347,6 +359,7 @@ When a trait has one method and no state, a closure is usually the better abstra
 | `Display` | `{}` formatting (user-facing) |
 | `Default` | `T::default()` |
 | `From<T>` / `Into<T>` | Conversion between types |
+| `FromStr` | Parsing from a string; powers `.parse()` |
 | `PartialEq` / `Eq` | `==` |
 | `PartialOrd` / `Ord` | `<`, `<=`, `>`, `>=` |
 | `Hash` | Map/set keys |

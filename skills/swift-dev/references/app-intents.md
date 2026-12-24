@@ -2,7 +2,7 @@
 
 App Intents on iOS and macOS: intents, App Shortcuts for Siri/Spotlight/Shortcuts and the iPhone Action Button, run modes, authentication, entities, and Control Center controls.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every block built in a scratch XcodeGen iOS app plus WidgetKit extension (`xcodebuild -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO`, deployment target iOS 26, Swift 6 strict concurrency) and typechecked for `arm64-apple-macos26.0`; the app target rebuilt as is and with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`; the App Shortcut build errors quoted below were reproduced. Declarations and availability read from the 27.0 `AppIntents`/`WidgetKit` `.swiftinterface` files. Not run on a device. 2026-10-13: the phone-schema call intent, the Live Activity and the `LongRunningIntent` blocks built in a scratch XcodeGen app with a WidgetKit extension (iOS 26 target, MainActor default isolation), with the two `ExtractAppIntentsMetadata` errors below reproduced; the background-call behavior was observed on a locked iPhone (iOS 27.2) in a shipping voice-call app. 2026-10-24: schema domains and the 27 protocols read from the iOS 27.1 SDK `AppIntents.swiftinterface`; the `LongRunningIntent` block compiled through SIL against it.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every block built in a scratch XcodeGen iOS app plus WidgetKit extension (`xcodebuild -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO`, deployment target iOS 26, Swift 6 strict concurrency) and typechecked for `arm64-apple-macos26.0`; the app target rebuilt as is and with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`; the App Shortcut build errors quoted below were reproduced. Declarations and availability read from the 27.0 `AppIntents`/`WidgetKit` `.swiftinterface` files. Not run on a device. 2026-10-13: the phone-schema call intent, the Live Activity and the `LongRunningIntent` blocks built in a scratch XcodeGen app with a WidgetKit extension (iOS 26 target, MainActor default isolation), with the two `ExtractAppIntentsMetadata` errors below reproduced; the background-call behavior was observed on a locked iPhone (iOS 27.2) in a shipping voice-call app. 2026-10-24: schema domains and the 27 protocols read from the iOS 27.1 SDK `AppIntents.swiftinterface`; the `LongRunningIntent` block compiled through SIL against it. 2026-12-24 (Xcode 27.3): the tool-intent block compiled through SIL at an iOS 26 target and the `@AppIntent(.tool)` form at 27.3; Siri AI, app skills and Siri Evaluations read from Apple's articles, nothing run with Siri on a device; ActivityKit on macOS from the 27.3 SDK interface.
 
 ## Contents
 - [Intent + App Shortcut](#intent--app-shortcut)
@@ -14,6 +14,7 @@ Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: ever
 - [Starting a call from the background: the phone schema](#starting-a-call-from-the-background-the-phone-schema)
 - [Parameters and entities](#parameters-and-entities)
 - [App Schemas and newer intent protocols](#app-schemas-and-newer-intent-protocols)
+- [Custom actions in Siri AI](#custom-actions-in-siri-ai-273-developer-preview)
 - [Controls and widgets](#controls-and-widgets)
 - [Live Activities](#live-activities)
 - [macOS vs iOS](#macos-vs-ios)
@@ -270,6 +271,7 @@ struct VoiceLineQuery: EntityStringQuery {
 - **All of it is needed together** (observed): the schema; `AudioRecordingIntent` and `LiveActivityIntent` (the call's Live Activity may then start from the background); `.background` with `.alwaysAllowed`, so a locked phone runs it - anything `perform()` reads must be stored `kSecAttrAccessibleAfterFirstUnlock` (keychain.md). Each alone failed: `LiveActivityIntent` fixed only the Live Activity, `AudioRecordingIntent` / `AudioPlaybackIntent` did not satisfy CallKit, and donating `INStartCallIntent` interactions with `NSUserActivityTypes` changed nothing.
 - **Build-time rules** (both reproduced, `ExtractAppIntentsMetadata`): the union's entity needs a string query - "AppSchemaIntent 'StartCallIntent' requires UnionValue case 'VoiceLineEntity' to conform to 'IndexedEntity', 'UniqueAppEntity', 'TransientAppEntity', provide a default 'EntityStringQuery', or provide an 'IntentValueQuery'"; and the mode enum must declare `video` even for a voice-only app - "'CallMode' conforming to 'phone.audioVisualMode' requires enum case 'video'". Schema properties take no default value (`= .audio` fails to compile).
 - **The user's shortcut** must save the destination and the Audio mode rather than "Ask Each Time" (observed); `defaultResult()` fills the destination in when the action is added. Settings > Action Button > Shortcut then points at that shortcut.
+- **The background start can still be refused** (observed in the Simulator under load, error 6, also from a Control Center control). A retry in the foreground was accepted there: declare `[.background, .foreground(.dynamic)]`, and when the start fails and `systemContext.currentMode.canContinueInForeground` is true, call `try await continueInForeground(alwaysConfirm: false)` and start again. Not confirmed on a locked phone, so test that path if you change the modes.
 - Keep a foreground path too: a plain intent with `supportedModes = .foreground(.immediate)` and `.requiresAuthentication` brings the app forward (after Face ID on a locked phone), and a start from the app in front passes CallKit's check.
 - The `.phone` domain is `anyAppleOS 27` (watchOS/tvOS unavailable); `@available(iOS 27.0, *)` keeps it building on an iOS 26 target.
 
@@ -335,7 +337,7 @@ struct CreateProjectIntent: AppIntent {
 
 ## App Schemas and newer intent protocols
 
-**App Schemas** conform an intent, entity or enum to a system-defined shape with `@AppIntent(schema:)`, `@AppEntity(schema:)` and `@AppEnum(schema:)`. Siri and Apple Intelligence then understand it without phrases you define, and entity schemas feed Spotlight's semantic index. Domains arrive per OS (`.journal`, `.reader` and others since iOS 18). The 27 SDK adds `.audio`, `.calendar`, `.clock`, `.maps`, `.messages`, `.notes`, `.phone` (used above) and `.reminders`; the schema dictates required properties, enforced by the macro and by `ExtractAppIntentsMetadata`. Schemas change between releases: iOS 27 renamed `calendar.deleteEvents` to `calendar.deleteEvent`, and `@AppEntity(schema: .photos.asset)` conformers may need changes to compile (iOS 27 release notes).
+**App Schemas** conform an intent, entity or enum to a system-defined shape with `@AppIntent(schema:)`, `@AppEntity(schema:)` and `@AppEnum(schema:)`. Siri and Apple Intelligence understand types in the primary domains without phrases you define, and entity schemas feed Spotlight's semantic index. Not every domain reaches Siri: Apple lists books, browser, files, journaling, presentation, reader, spreadsheet, whiteboard and word processor as [Shortcuts-specific](https://developer.apple.com/documentation/appintents/app-schema-domains). Domains arrive per OS (`.journal`, `.reader` and others since iOS 18). The 27 SDK adds `.audio`, `.calendar`, `.clock`, `.maps`, `.messages`, `.notes`, `.phone` (used above) and `.reminders`; the schema dictates required properties, enforced by the macro and by `ExtractAppIntentsMetadata`. Schemas change between releases: iOS 27 renamed `calendar.deleteEvents` to `calendar.deleteEvent`, and `@AppEntity(schema: .photos.asset)` conformers may need changes to compile (iOS 27 release notes). 27.3 adds `.video`; the release notes include macOS, but the 27.3 SDK marks it unavailable there.
 
 | API | Availability | Use |
 |---|---|---|
@@ -372,6 +374,34 @@ struct ExportLibraryIntent: LongRunningIntent, CancellableIntent {
 }
 ```
 
+## Custom actions in Siri AI (27.3 Developer Preview)
+
+Without a schema, Siri AI runs only intents you mark as tools ([Apple](https://developer.apple.com/documentation/appintents/siri-ai-developer-preview); iOS, iPadOS, macOS and visionOS 27.3; the API may change):
+
+```swift
+struct AddToCart: AppIntent {
+    static let title: LocalizedStringResource = "Add to Cart"
+    static let description = IntentDescription("Adds a product to the shopping cart.")
+
+    @Parameter(title: "Item", description: "The product to add") var item: ProductEntity
+    @Parameter(title: "Quantity", description: "How many to add", default: 1) var quantity: Int
+
+    func perform() async throws -> some IntentResult { .result() }
+}
+
+@available(iOS 27.3, macOS 27.3, *)
+extension AddToCart: ToolIntent {}
+```
+
+- At a 27.3 deployment target write Apple's form, `@AppIntent(.tool)` on the struct. Below it the macro fails (`'AppIntent' is only available in iOS 27.3 or newer`); the extension above compiles at iOS 26 and gives the same extracted metadata (not tried with Siri on a device).
+- **Who gets it**: development-signed builds on an Apple Intelligence device, and internal TestFlight testers. For external testers and the App Store the system ignores the API, so it is safe to ship, and there Siri understands only schema domains.
+- **Any tool intent makes your App Shortcuts unavailable to Siri.** They keep working in Spotlight and on the Action Button, so keep them, and expose the same actions as tools.
+- Siri chooses by `title` and `description`: give both to every intent, parameter and entity property. Do not add `.tool` to an intent that already adopts a Siri schema; for a Shortcuts-only schema use `@AppIntent(.tool, schema: .journal.createEntry)`.
+- `@AppEntity(.generable)` on a `TransientAppEntity` lets Siri fill an entity from the request without a query.
+- **App skills** guide multi-step requests: one `Skills.skillsbundle` per app target with `Skills/<name>/SKILL.md` (`name` and `description` frontmatter, body up to 10,000 characters, no other files). They inform Siri; they do not force a sequence ([Apple](https://developer.apple.com/documentation/appintents/orchestrating-complex-actions-with-app-skills)).
+- **Entity privacy**: `static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication` on an `AppEntity` (the default is `.alwaysAllowed`) makes Siri ask for an unlock before showing it, and `authenticationPolicy:` / `visibility: .internal` do the same per `@Property`, or hide the value from Siri, Shortcuts and other system features (27.3). They cover what Siri shows; an intent that returns the data still needs its own policy.
+- **Test it with Siri Evaluations** (`import SiriEvaluations`, Xcode 27.3): script requests as `SiriScenario` / `UserTurn`, state the expected `Calls` and `Finds`, and run them through the `@Test(.evaluates(...))` trait. It needs a UI-test target, a physical device with Siri set up, and at least one tool intent; put the tests in one `.serialized` suite ([Apple](https://developer.apple.com/documentation/sirievaluations/evaluating-your-apps-integration-with-siri)).
+
 ## Controls and widgets
 
 A control (iOS 18+, macOS 26+, watchOS 26+; unavailable on tvOS/visionOS) is a button or toggle in Control Center, on the Lock Screen, or on the Action Button. It lives in a WidgetKit extension and runs an App Intent.
@@ -404,7 +434,7 @@ struct VoiceControls: WidgetBundle {
 
 ## Live Activities
 
-A Live Activity (ActivityKit) is the Lock Screen and Dynamic Island card for something in progress - a call, a recording, a delivery. The UI lives in a WidgetKit extension; the app starts, updates and ends it. XcodeGen:
+A Live Activity (ActivityKit, iOS 16.1+; native Mac apps from macOS 27.3) is the Lock Screen and Dynamic Island card for something in progress - a call, a recording, a delivery. The UI lives in a WidgetKit extension; the app starts, updates and ends it. XcodeGen:
 
 ```yaml
 targets:
@@ -484,6 +514,7 @@ func startCallActivity() throws -> Activity<CallActivityAttributes> {
 | `supportedModes`, `continueInForeground` | 26+ | 26+ |
 | `allowedExecutionTargets`, `LongRunningIntent`, `.phone` schema | 27+ | 27+ |
 | Controls (`ControlWidget`) | 18+ | 26+ |
+| Live Activities (ActivityKit) | 16.1+ | 27.3+ (SDK availability, not run) |
 | Action Button | iPhone 15 Pro and later | none |
 | Onscreen-content data sources | `UITableViewAppIntentsDataSource`, `UICollectionViewAppIntentsDataSource` (18.4) | `NSTableViewAppIntentsDataSource`, `NSCollectionViewAppIntentsDataSource` (15.4) |
 

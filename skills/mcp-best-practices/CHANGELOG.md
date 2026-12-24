@@ -7,6 +7,43 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+### Security
+- Four TypeScript SDK advisories the skill lacked: GHSA-46jr-4wx8-v453 (memory exhaustion; `maxToolInputElements` is its opt-in fix), GHSA-jm63-cq47-j5jp (shared instances on server 2.0.0-2.2.0), GHSA-f897-62hf-6gxq (no body or batch limit), GHSA-w48q-cv73-mx4w (DNS rebinding). Exact affected ranges for all ten, with CVE IDs where assigned; CVE-2026-0621 is High, not Medium.
+- `requireScopes` lets unauthenticated calls through, so a scoped tool on an optional-auth endpoint runs for anonymous callers.
+- Inspector floor 2.20.0 (1.0.9 on v1), after 27 published advisories.
+- Auth outages answer `5xx`, not `401`; `expiresAt` is required by `requireBearerAuth`; access tokens only; consent pages show the redirect hostname; never branch auth on `clientInfo`; app-only MCP Apps tools need server-side checks.
+
+### Added
+- SDK server extensions: Tasks, Skills and Events (runnable examples for Tasks and Skills); extension lifecycle stages (SEP-3392); the Events extension (SEP-3415).
+- `handler.notify`, `cacheHints`, `isLegacyRequest`, `handler.close()`, `logger`, `openTelemetry`, `ToolCallback` output typing and an in-process test recipe.
+- A "2.0.0 -> 2.6.0" migration section, and the `x-mcp-header` rules that make a tool disappear.
+- Claude Code: input-schema rules, tasks support, `anthropic/alwaysLoad`, the 16 MiB response cap, and resumed sessions keeping old tool definitions (measured on 2.1.357). Claude.ai result and time limits.
+- MCP Apps 2.1-2.2: WebMCP bridge, and view state, entrypoints and display modes (draft spec).
+- Refresh-token reuse window, answering before slow stdio startup, and when not to repeat a payment challenge.
+
+### Changed
+- Claude Code negotiates 2026-07-28 with stdio servers and claude.ai connectors too; its description cap is 4,096 characters (16,384 for tools loaded through tool search), not 2,048. The result-delivery matrix was re-measured on 2.1.357 over HTTP and stdio.
+- Advertise RFC 9207 `iss` support and always send `iss`. The "advertise `false`" shim now applies only to Codex 0.143.0-0.146.1.
+- SDK bugs re-verified: #893 fixed on v1 in 1.32.2, #1699 fixed on v1 since 1.30.0, #2916 fixed on v2 in 2.6.0, #2605 and the v1 draft-07 fix merged but unreleased, the v1 union backport closed unmerged. New rows: #3300, #3126, #3331.
+- Extension stages, client matrix, SDK tiers (Swift Tier 1), working groups, roadmap, registry status and ownership proof per package type, and the conformance suite's fixture requirement.
+
+### Fixed
+- `ProtocolError` and `SdkError` come from `@modelcontextprotocol/server`, not `/core`; `StdioServerTransport` from `/server/stdio`; members are `SdkErrorCode.NotConnected` and `RequestTimeout`.
+- `instructions` belongs in the constructor's second argument; in the first it was silently dropped.
+- The v1 Hono example lacked an `await` and failed every call. The no-parameter schema threw. `ctx.mcpReq.sendProgress()` never existed. The MCP Apps server example shared one server across requests.
+- The elicitation example re-prompted a user who declined, and the claim that it serves every 2025-era client was wrong behind `createMcpHandler`.
+- Goose and Gemini CLI forward only `content`; they do not drop the text block.
+- On v2, a schema the SDK cannot convert (a Zod 3 `z.object()`, a top-level `z.string()`) fails the whole `tools/list` rather than registration. The v1 HTTP examples answer `GET` with `405`.
+- `refine` rules do run when the whole schema is passed (#2705); unions and transforms inside a field work on v1.
+- v2 examples no longer use `server.tool()` / `server.resource()`; zod is a dependency of v2, not a peer; v1 needs Node 18.
+
+### Removed
+- The SEP-2140 proposal section (its spec PR was closed unmerged).
+
+Verified against: @modelcontextprotocol/sdk@1.32.3, @modelcontextprotocol/server@2.6.0, @modelcontextprotocol/ext-apps@2.2.0, modelcontextprotocol-spec@2026-07-28
+
 ## [1.3.1] - 2026-11-05
 
 ### Removed

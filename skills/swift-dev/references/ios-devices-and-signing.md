@@ -2,7 +2,7 @@
 
 Simulator runtimes, `simctl` and `devicectl`, Developer Mode, and headless iOS code signing with `xcodebuild` and an App Store Connect API key.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: flags checked against `xcodebuild -help`, `xcrun devicectl --help` (642.16) and its subcommand help, `xcrun simctl help`; archived a voice-call app unsigned for `generic/platform=iOS`; ran a signed archive with `-allowProvisioningUpdates` against the signed-in Xcode account and recorded the errors; built, installed and launched it on an iOS 27.0 simulator with both `simctl` and `devicectl`; registered a network-paired physical iPhone (iOS 27.2) through `-allowProvisioningDeviceRegistration` and installed and launched a development build on it with the signed-in Xcode account; on a scratch simulator reproduced the partial-install error, the `log show` level filtering and `simctl ui content_size`; reproduced the unreachable-device `xcodebuild` error with the paired iPhone off the network. No API key was used. 2026-10-13: `devicectl device copy from` and `device settings audio`, `simctl ui increase_contrast` checked against their `--help`; the any-address ICE fix, the key-role results (App Manager vs Admin team key) and the device log pull observed while shipping a voice-call app through TestFlight. 2026-10-24 (Xcode 27.1, devicectl 651.13.5): every `devicectl` subcommand used here re-checked against `--help`; `pasteboard`, `capture screenshot` and `simulate location` run on an iOS 27.0 simulator. 2026-11-19 (Xcode 27.2): `simctl status_bar`, `ui appearance`, `addmedia`, `keychain`, `get_app_container` and the runtime filter checked against `simctl help` and an iOS 27.2 runtime; the per-lane Simulator, screenshot and log-window recipes observed in an XcodeGen iOS app's agent lanes.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: flags checked against `xcodebuild -help`, `xcrun devicectl --help` (642.16) and its subcommand help, `xcrun simctl help`; archived a voice-call app unsigned for `generic/platform=iOS`; ran a signed archive with `-allowProvisioningUpdates` against the signed-in Xcode account and recorded the errors; built, installed and launched it on an iOS 27.0 simulator with both `simctl` and `devicectl`; registered a network-paired physical iPhone (iOS 27.2) through `-allowProvisioningDeviceRegistration` and installed and launched a development build on it with the signed-in Xcode account; on a scratch simulator reproduced the partial-install error, the `log show` level filtering and `simctl ui content_size`; reproduced the unreachable-device `xcodebuild` error with the paired iPhone off the network. No API key was used. 2026-10-13: `devicectl device copy from` and `device settings audio`, `simctl ui increase_contrast` checked against their `--help`; the any-address ICE fix, the key-role results (App Manager vs Admin team key) and the device log pull observed while shipping a voice-call app through TestFlight. 2026-10-24 (Xcode 27.1, devicectl 651.13.5): every `devicectl` subcommand used here re-checked against `--help`; `pasteboard`, `capture screenshot` and `simulate location` run on an iOS 27.0 simulator. 2026-11-19 (Xcode 27.2): `simctl status_bar`, `ui appearance`, `addmedia`, `keychain`, `get_app_container` and the runtime filter checked against `simctl help` and an iOS 27.2 runtime; the per-lane Simulator, screenshot and log-window recipes observed in an XcodeGen iOS app's agent lanes. 2026-12-24 (Xcode 27.3, devicectl 699.4): JSON v6 keys and subcommand names from its output and `--help`.
 
 ## Contents
 - SDK vs simulator runtime
@@ -35,6 +35,8 @@ xcodebuild -importPlatform ~/Downloads/<runtime>.dmg
 
 Manage installed runtimes with `xcrun simctl runtime list`, `xcrun simctl runtime delete --outdated` (or `--unusable`, `--notUsedSinceDays N`, `--dry-run`). Known Xcode 27 issue: some deleted runtimes reappear after a reboot, and a reinstalled runtime can still show as unavailable (both fixed in Xcode 27.2). Also in 27.2: cloning a simulator that runs runtime 27.2 can fail on file permissions (188407822); Apple's workaround removes stray sandbox files from the source device first: `find ~/Library/Developer/CoreSimulator/Devices/<SOURCE_UDID>/data -name '*.sb-????????-??????' -delete` ([Xcode 27.2 notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes)).
 
+Xcode 27.3 checks runtimes for modification. If simulators vanish after the update, restore `root:wheel` and mode 755 on `/Library`, `/Library/Developer` and `/Library/Developer/CoreSimulator`, and keep your user out of the `daemon` group. Known issue: a booted simulator can shut down without warning when its runtime is remounted ([Xcode 27.3 notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_3-release-notes), 191574717).
+
 Unverified: `-destination 'generic/platform=iOS Simulator'` compiling with zero runtimes installed (a runtime was present during verification).
 
 ## Simulators from the command line
@@ -61,7 +63,7 @@ SIMCTL_CHILD_API_URL=https://staging.example.com \
 - `simctl privacy ... grant` skips the permission alert; `reset` brings it back.
 - More hardware paths run in the iOS 27 Simulator than it seems: CallKit with two app-side stand-ins (ios-audio-and-callkit.md), the Action Button and a lock from UI tests (testing.md), and the Mac's own mic and speaker via `xcrun devicectl device settings audio --device <sim-udid> --input-device BuiltInMicrophoneDevice --output-device BuiltInSpeakerDevice` (`devicectl device info audio` shows the current setting). The Simulator lock never removes protected data, so data-protection and Face ID paths still need a device.
 - Shut simulators down when done (`xcrun simctl shutdown <udid|all>`): one left booted for 8 hours held about 26 GB of memory on a 64 GB Mac (observed).
-- The Simulator app is now **Device Hub** (`open "$(xcode-select -p)/../Applications/DeviceHub.app"`); it shows simulators and paired devices together. Xcode 27.2 adds Simulator-only Slow Motion Animation, Simulate Shake, Simulate Fall and Simulate Memory Pressure (and fixes Simulate Memory Warning), plus hidden device bezels.
+- The Simulator app is now **Device Hub** (`open "$(xcode-select -p)/../Applications/DeviceHub.app"`); it shows simulators and paired devices together. Xcode 27.2 adds Simulator-only Slow Motion Animation, Simulate Shake, Simulate Fall and Simulate Memory Pressure (and fixes Simulate Memory Warning), plus hidden device bezels. From 27.3 you can drop an `.app` or `.ipa` on a device to install it, or a link to open it.
 - **iPhone Duo** (Xcode 27.1): the `iPhone Duo` device type is in `simctl list devicetypes`. Its first launch can take several minutes, and running or debugging most app extensions is unavailable in its runtime (Xcode 27.1 known issues) - test extensions on another device type.
 - Xcode 27 adds `simctl reboot` / `devicectl` reboot for simulators, and runtimes ship a prebuilt dyld cache, so first boot is faster.
 
@@ -129,7 +131,7 @@ sqlite3 "file:$DATA/Library/Application Support/default.store?mode=ro" .tables
 
 ## devicectl: simulators and physical devices
 
-On Xcode 27 `devicectl` lists booted simulators next to physical devices (the `Reality` column reads `simulated`), and `device install app` / `device process launch` work on both:
+On Xcode 27 `devicectl` lists booted simulators next to physical devices (27.3 lists shut-down ones too) (the `Fidelity` column, `Reality` before 27.3, reads `simulated`), and `device install app` / `device process launch` work on both:
 
 ```bash
 xcrun devicectl list devices
@@ -141,8 +143,8 @@ xcrun devicectl device info lockState --device <udid|name>
 ```
 
 - `install app` takes a `.app` bundle path. Launch environment comes from `DEVICECTL_CHILD_<NAME>` or `--environment-variables '{"KEY":"value"}'` (the flag overrides the prefixed variables).
-- Parse `--json-output` (versioned and stable), never the table text. In JSON v5 `hardwareProperties`, `deviceProperties` and `connectionProperties` are deprecated in favour of `properties`.
-- **Device states.** `list devices` shows a network-paired iPhone on the same LAN as `available (paired)` - `device install app`, `process launch` and `info lockState` then work without a cable - and `connected` while a tunnel is up (observed on one iPhone). Off the network it is `unavailable` (JSON v5: `properties.connection.state`), and building for it fails with exit 70 and a misleading second line (reproduced):
+- Parse `--json-output` (versioned and stable), never the table text. `hardwareProperties`, `deviceProperties` and `connectionProperties` are deprecated in favour of `properties`; JSON v6 (Xcode 27.3) also deprecates `properties.hardware.platform` and `reality` for `osPlatform` and `fidelity`.
+- **Device states.** `list devices` shows a network-paired iPhone on the same LAN as `available (paired)` - `device install app`, `process launch` and `info lockState` then work without a cable - and `connected` while a tunnel is up (observed on one iPhone). Off the network it is `unavailable` (`properties.connection.state`), and building for it fails with exit 70 and a misleading second line (reproduced):
   ```
   xcodebuild: error: Unable to find a destination matching the provided destination specifier:
   		{ id:<udid> }
@@ -150,7 +152,7 @@ xcrun devicectl device info lockState --device <udid|name>
   { platform:macOS, arch:arm64e, ..., name:My Mac, error:My Mac's macOS platform doesn't match MyApp.app's supported platforms. ... }
   ```
   The `My Mac` line only lists an incompatible destination; the cause is the unreachable phone. Wake it and join the same network, or plug it in.
-- `xcrun devicectl device` in Xcode 27 also has `capture` (`screenshot`, `screen-record`), `pasteboard` (`copy`, `paste`), `settings`, `orientation` (`get`, `rotate`), `simulate` (`location`, `biometrics`, `statusBar`), `notification`, `copy`, `profile`, `sysdiagnose`, `appResize` and `reboot` (from `--help`, devicectl 651.13.5). Exercised on an iOS 27.0 simulator:
+- `xcrun devicectl device` in Xcode 27 also has `capture` (`screenshot`, `screenrecording`), `pasteboard` (`copy`, `paste`), `settings`, `orientation` (`get`, `rotate`), `simulate` (`location`, `biometrics`, `statusBar`), `notification`, `copy`, `profile`, `sysdiagnose`, `appResize` and `reboot` (from `--help`, devicectl 699.4). Exercised on an iOS 27.0 simulator:
   ```bash
   printf 'test-token' | xcrun devicectl device pasteboard copy -d <udid>   # works where simctl pbcopy does not
   xcrun devicectl device pasteboard paste -d <udid>

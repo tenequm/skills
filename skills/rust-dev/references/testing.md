@@ -230,7 +230,7 @@ A `#[cfg(test)]` support module inside `src/` needs the same treatment, since it
 
 ## Platform-specific tests are not run on your machine
 
-A `#[cfg(windows)]` test is compiled out on macOS and Linux, so your local pass count does not change when you add one - nothing has run it. Run it in a real Windows CI job; `cargo check --tests --target x86_64-pc-windows-msvc` at least proves it compiles (and can still fail on build scripts that compile C).
+A `#[cfg(windows)]` test is compiled out on macOS and Linux, so your local pass count does not change when you add one - nothing has run it. Run it in a real Windows CI job, on the pull request that touches the code - if the job runs only on `main`, the first Windows compile happens on the branch you release from; `cargo check --tests --target x86_64-pc-windows-msvc` at least proves it compiles (and can still fail on build scripts that compile C).
 
 Windows path semantics are the usual reason those tests exist. `Path::is_absolute()` is false for `\data` and `/data`, which have no drive, and for the drive-relative `C:data` - "On Windows, a path is absolute if it has a prefix and starts with the root". And `Path` equality compares components exactly while NTFS is case-insensitive, so `TOOL.CMD` found through `PATHEXT` does not equal `tool.cmd`.
 
@@ -246,7 +246,7 @@ Add as defaults:
 
 | Tool | Why |
 |---|---|
-| `cargo-nextest` | Faster runs and per-test process isolation for multi-binary workspaces. It does not run doctests - keep `cargo test --doc` as a separate step. Its `slow-timeout` with `terminate-after` auto-kills hung tests, and `cargo nextest bench` now runs benchmark targets through the same runner. |
+| `cargo-nextest` | Faster runs and per-test process isolation for multi-binary workspaces. It does not run doctests - keep `cargo test --doc` as a separate step. Its `slow-timeout` with `terminate-after` auto-kills hung tests, and the experimental `cargo nextest bench` runs benchmark targets through the same runner. |
 | `rstest` | Parametrized tests: one `#[case(...)]` per row generates an independent, individually-named test. Genuinely cuts table-test boilerplate. |
 
 Reach for these when a specific need appears:

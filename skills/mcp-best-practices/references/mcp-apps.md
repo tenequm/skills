@@ -2,7 +2,7 @@
 
 Interactive HTML interfaces rendered inside MCP hosts. The MCP Apps spec (SEP-1865) reached **Stable** status on 2026-01-26 as the first official MCP extension (`io.modelcontextprotocol/ui`).
 
-> **`@modelcontextprotocol/ext-apps` 2.0.0 (2026-09-08; current 2.0.3, whose published `dist/` is unchanged) is a breaking release - of the TypeScript API, not the protocol.** *"The MCP Apps wire protocol is unchanged: 2.x Views run in 1.x hosts and 2.x hosts render 1.x Views (covered by a test that runs the published 1.7.5 against this release in both directions). What breaks is dependencies and the TypeScript API."* You can upgrade either side independently. See [Migrating to 2.0](https://github.com/modelcontextprotocol/ext-apps/blob/main/docs/migrate-to-2.md).
+> **`@modelcontextprotocol/ext-apps` 2.0.0 (2026-09-08; current 2.2.0, 2026-12-16) is a breaking release - of the TypeScript API, not the protocol.** *"The MCP Apps wire protocol is unchanged: 2.x Views run in 1.x hosts and 2.x hosts render 1.x Views (covered by a test that runs the published 1.7.5 against this release in both directions). What breaks is dependencies and the TypeScript API."* You can upgrade either side independently. See [Migrating to 2.0](https://github.com/modelcontextprotocol/ext-apps/blob/main/docs/migrate-to-2.md).
 
 ## Upgrading to ext-apps 2.0
 
@@ -13,7 +13,7 @@ Interactive HTML interfaces rendered inside MCP hosts. The MCP Apps spec (SEP-18
 | **Handler context** | *"Custom handlers receive the SDK 2.x `BaseContext`: `extra.signal` is now `extra.mcpReq.signal`, `extra.requestId` is `extra.mcpReq.id`."* |
 | **Registration** | The 1.x `(Schema, handler)` form *"still works as a deprecated overload with a one-time warning ... and goes away in 3.0."* Move to the config-object form now. |
 
-The examples below use the v1-era imports (`@modelcontextprotocol/sdk/...`), which remain correct on the 1.x line. On 2.x, import `McpServer` and the transport from `@modelcontextprotocol/server` exactly as in `v2-migration.md`, and install `@modelcontextprotocol/ext-apps @modelcontextprotocol/server @modelcontextprotocol/client @modelcontextprotocol/core zod@^4.2.0` instead of the 1.x pair.
+The examples below are for ext-apps 2.x with `@modelcontextprotocol/server` 2.x.
 
 ## Table of Contents
 - [Architecture](#architecture)
@@ -58,7 +58,7 @@ App   ──context update───> Agent (updates model context)
 ## Server Implementation
 
 ```typescript
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import {
   registerAppTool,
   registerAppResource,
@@ -66,33 +66,39 @@ import {
 } from "@modelcontextprotocol/ext-apps/server";
 import fs from "node:fs/promises";
 import path from "node:path";
-
-const server = new McpServer({ name: "My App Server", version: "1.0.0" });
+import { z } from "zod";
 
 // ui:// scheme tells hosts this is an MCP App resource
 const resourceUri = "ui://my-tool/mcp-app.html";
 
-// Register tool with UI metadata
-registerAppTool(server, "my-tool", {
-  title: "My Tool",
-  description: "Does something and shows an interactive UI",
-  inputSchema: { query: z.string().describe("Search query") },
-  _meta: { ui: { resourceUri } },
-}, async ({ query }) => {
-  const result = await doWork(query);
-  return { content: [{ type: "text", text: JSON.stringify(result) }] };
-});
+// A factory: one server per request. A shared module-level server fails as soon as two requests overlap.
+export function buildServer() {
+  const server = new McpServer({ name: "My App Server", version: "1.0.0" });
 
-// Register resource serving bundled HTML
-// Signature: registerAppResource(server, name, uri, config, readCallback)
-registerAppResource(server, "my-app-ui", resourceUri, {
-  mimeType: RESOURCE_MIME_TYPE,
-}, async () => {
-  const html = await fs.readFile(
-    path.join(import.meta.dirname, "dist", "mcp-app.html"), "utf-8"
-  );
-  return { contents: [{ uri: resourceUri, mimeType: RESOURCE_MIME_TYPE, text: html }] };
-});
+  // Register tool with UI metadata
+  registerAppTool(server, "my-tool", {
+    title: "My Tool",
+    description: "Does something and shows an interactive UI",
+    inputSchema: z.object({ query: z.string().describe("Search query") }),
+    _meta: { ui: { resourceUri } },
+  }, async ({ query }) => {
+    const result = await doWork(query);
+    return { content: [{ type: "text", text: JSON.stringify(result) }] };
+  });
+
+  // Register resource serving bundled HTML
+  // Signature: registerAppResource(server, name, uri, config, readCallback)
+  registerAppResource(server, "my-app-ui", resourceUri, {
+    mimeType: RESOURCE_MIME_TYPE,
+  }, async () => {
+    const html = await fs.readFile(
+      path.join(import.meta.dirname, "dist", "mcp-app.html"), "utf-8"
+    );
+    return { contents: [{ uri: resourceUri, mimeType: RESOURCE_MIME_TYPE, text: html }] };
+  });
+
+  return server;
+}
 ```
 
 **Key points**:
@@ -100,31 +106,24 @@ registerAppResource(server, "my-app-ui", resourceUri, {
 - `registerAppResource(server, name, uri, config, readCallback)` - the `name` is a human-readable label, distinct from the `ui://` URI
 - `RESOURCE_MIME_TYPE` = `text/html;profile=mcp-app`
 - The `ui://` path structure is arbitrary - organize however makes sense
-- **`_meta.ui.visibility`** on the tool (default `["model", "app"]`): set `["app"]` for tools only the view should call - refresh, paginate, mutate-from-a-button. *"Host MUST NOT include tools in the agent's tool list when their visibility does not include `"model"`"*, so app-only tools cost no model context. The tool's `_meta.ui` carries only `resourceUri` and `visibility`.
+- **`_meta.ui.visibility`** on the tool (default `["model", "app"]`): set `["app"]` for tools only the view should call - refresh, paginate, mutate-from-a-button. *"Host MUST NOT include tools in the agent's tool list when their visibility does not include `"model"`"*, so app-only tools cost no model context. **Visibility is a display rule, not access control**: the host enforces it, and a host has shipped without enforcing it ([Inspector < 2.19.0](https://github.com/modelcontextprotocol/inspector/security/advisories/GHSA-6977-jcvm-w66h)). A tool that sends, pays or deletes must check the caller on the server.
+- **Draft spec, SDK 2.2.0** (hosts may not support them yet): `_meta.ui.entrypoints` on a tool lets the user open the view without the model (its `inputSchema` must then accept `{}`), and `availableDisplayModes` / `preferredDisplayMode` on the UI resource declare how it can be shown.
 
 ### Express Server Boilerplate
 
 ```typescript
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import cors from "cors";
-import express from "express";
+import { createMcpExpressApp } from "@modelcontextprotocol/express";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 
-const app = express();
-app.use(cors());
-app.use(express.json());
-
-app.post("/mcp", async (req, res) => {
-  const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-    enableJsonResponse: true,
-  });
-  res.on("close", () => transport.close());
-  await server.connect(transport);
-  await transport.handleRequest(req, res, req.body);
-});
+const app = createMcpExpressApp();   // Host/Origin checks for localhost, JSON parsing up to 100 kB
+const node = toNodeHandler(createMcpHandler(buildServer));
+app.all("/mcp", (req, res) => void node(req, res, req.body));   // req.body: Express already read the stream
 
 app.listen(3001);
 ```
+
+Behind a tunnel or on a public host, pass `allowedHosts` (see `transport-patterns.md`) - the localhost default answers any other `Host` with `403`.
 
 ## UI Implementation
 
@@ -147,14 +146,14 @@ import { App } from "@modelcontextprotocol/ext-apps";
 
 const app = new App({ name: "My App", version: "1.0.0" });
 
-// Establish communication with host (call once on init)
-app.connect();
-
-// Handle initial tool result pushed by host
-app.ontoolresult = (result) => {
+// Handle tool results pushed by host. Register before connect(), or the first one can be missed
+app.addEventListener("toolresult", (result) => {
   const text = result.content?.find((c) => c.type === "text")?.text;
   document.getElementById("app")!.textContent = text ?? "[ERROR]";
-};
+});
+
+// Establish communication with host (call once on init, await before calling other methods)
+await app.connect();
 
 // Proactively call tools from UI interactions
 document.getElementById("refresh")!.addEventListener("click", async () => {
@@ -167,21 +166,24 @@ document.getElementById("refresh")!.addEventListener("click", async () => {
 });
 ```
 
-### App Class API (ext-apps v1.7+, unchanged in 2.0)
+### App Class API (ext-apps 2.2.0)
 
 Verified against [`src/app.ts`](https://github.com/modelcontextprotocol/ext-apps/blob/main/src/app.ts).
 
 | Method | Purpose |
 |--------|---------|
 | `app.connect()` | Establish postMessage communication with host (call once on init) |
-| `app.ontoolresult` | Callback when host pushes a tool result to the app |
+| `app.addEventListener("toolresult", fn)` | Host pushed a tool result to the app. The `app.ontoolresult = fn` setter is deprecated |
+| `app.getHostContext()` / `app.getHostCapabilities()` | Theme, display mode, locale and what the host supports |
+| `app.sendMessage(...)` | Post a message to the conversation |
 | `app.callServerTool({ name, arguments })` | Call any tool on the MCP server |
 | `app.readServerResource({ uri })` / `listServerResources()` | Resource access from the view |
 | `app.sendLog(params)` | Emit a `LoggingMessageNotification` to the host |
 | `app.openLink(params)` | Request the host to open a URL |
 | `app.updateModelContext(...)` | Update model context with structured data from the view |
 | `app.createSamplingMessage(...)` | Sampling support via stock SDK types (added v1.7.0) |
-| `app.registerTool(...)` / `app.sendToolListChanged()` | Views can expose tools for the host to call (WebMCP-style, added v1.7.0) |
+| `app.registerTool(...)` / `app.sendToolListChanged()` | Views can expose tools for the host to call (added v1.7.0). Since 2.1.0 they are also mirrored to the page's `document.modelContext` (WebMCP) and page tools are served to the host; `webMcpBridge: false` in `AppOptions` turns that off |
+| `app.setViewState(...)` | Let the host store view state (2.2.0, draft spec). Check `hostCapabilities.viewState`; read it back from `getHostContext()?.viewState` |
 | `app.requestDisplayMode(...)` / `requestTeardown(...)` / `sendSizeChanged(...)` / `downloadFile(...)` | Host-coordination helpers |
 
 `AppOptions.allowUnsafeEval` (default `false`, added v1.7.0) sets `z.config({ jitless: true })` so views run under strict CSP without `unsafe-eval`.
@@ -206,8 +208,9 @@ my-mcp-app/
 ### Dependencies
 
 ```bash
-npm install @modelcontextprotocol/ext-apps @modelcontextprotocol/sdk
-npm install -D typescript vite vite-plugin-singlefile express cors @types/express @types/cors tsx
+npm install @modelcontextprotocol/ext-apps @modelcontextprotocol/server @modelcontextprotocol/client @modelcontextprotocol/core \
+  @modelcontextprotocol/express @modelcontextprotocol/node express zod@^4.2.0
+npm install -D typescript vite vite-plugin-singlefile tsx @types/express @types/node
 ```
 
 ### Configuration
@@ -264,6 +267,7 @@ CSP and permissions are declared on the **UI resource**, not on the tool - the r
 | `csp.frameDomains` | Origins the view may embed in nested iframes |
 | `csp.baseUriDomains` | Allowed `<base href>` origins |
 | `permissions` | `camera`, `microphone`, `geolocation`, `clipboardWrite` (each `{}`), mapped to Permission Policy |
+| `prefersBorder` | Whether the host should draw a border; set it explicitly, defaults differ |
 | `domain` | A dedicated sandbox origin when the view needs a stable origin (e.g. for OAuth or CORS allowlists) - host-specific format |
 
 Or skip `csp` entirely by bundling everything into a single HTML file (see Project Setup).
@@ -304,20 +308,7 @@ If you don't need conversation-integrated UI, a regular web app is simpler.
 
 ## Client Support
 
-| Client | MCP Apps |
-|--------|----------|
-| Claude (web + Desktop) | Yes |
-| ChatGPT | Yes |
-| VS Code Copilot | Yes |
-| Goose | Yes |
-| Postman | Yes |
-| MCPJam | Yes |
-| Microsoft 365 Copilot | Yes |
-| Cursor | Yes |
-| Archestra.AI | Yes |
-| PostHog Code | Yes |
-
-Current list: [official client matrix](https://modelcontextprotocol.io/extensions/client-matrix).
+Claude (web and Desktop), ChatGPT, VS Code Copilot, Microsoft 365 Copilot, Goose, Cursor, Glean, Postman, MCPJam, the MCP Inspector and Archestra.AI render MCP Apps; Kiro does partially. Claude Code does not. Full table in `extensions-registry.md`, current list in the [official client matrix](https://modelcontextprotocol.io/extensions/client-matrix).
 
 ### Framework Templates
 

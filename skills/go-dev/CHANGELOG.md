@@ -7,6 +7,30 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-24
+
+### Changed
+- just `1.59.0` -> `1.60.0`, lefthook `v2.3.2` -> `v2.3.3`, govulncheck `v1.10.0` -> `v1.11.0`; the `golang:1.27.5` image digest was re-pushed upstream.
+- golangci-lint v2.16.0 is the floor for go1.27.2 and later: v2.14.0 and v2.15.0 load that code, but revive rules that need type information silently report nothing.
+- golangci-lint-action stays on `@v9`: v10.0.0 has no moving `v10` tag and changes no input.
+- The go1.27.5 advisories are published (`GO-2026-7037` and five more), so `toolchain go1.27.4` now fails govulncheck.
+- just 1.60.0: `--fmt` keeps trailing comments, `[cache]` reruns when an output changed, and the mise section is released.
+
+### Fixed
+- The lint template failed a hello-world project on golangci-lint v2.16.0 (revive `unhandled-error` on `fmt.Println`); the rule is now disabled.
+- The template disables modernize's `omitzero`: under `--fix` it hid every modernize finding in the file and the gate exited 0 while CI exited 1. `go fix` examples pass `-omitzero=false`, because on Go 1.27 the fixer deletes `omitempty` tags.
+- `go mod init` writes the full local version, not the previous minor (only go1.26.0 did). Quick Start now sets the `go` and `toolchain` lines, without which the template's `oldstable` CI leg failed.
+- The fuzz command failed in modules with several packages and had no `-fuzztime`; sample emails in the table-driven test were corrupted.
+- Race detector slowdown is 2-20x; export data version 5 starts at go1.27.2, not go1.27.3; an empty lefthook template must be `""`; `GOMEMLIMIT` covers all runtime-managed memory; the two-block `go mod tidy` rewrite depends on the `go` line; `dotenv-command` conflicts with four settings; golang-migrate #1444 is closed (fix unreleased); lefthook source line numbers.
+
+### Added
+- golangci-lint: `--fix` can exit 0 on skipped conflicting edits, `typecheck` errors cannot be disabled, `gci` instead of `goimports` on large repos, the action's cache key, `only-new-issues` with `working-directory: .`, `allow-serial-runners` for one checkout, the Minimal linter set for large existing codebases.
+- just: stricter `.env` syntax (single-quote values containing `$`), `[dotenv(path)]`, recipe `--help`.
+- lefthook v2.3.3: shell-escaped hook arguments, long file lists no longer cut, opt-in telemetry.
+- What to change before Go 1.28.
+
+Verified against: just@1.60.0, lefthook@v2.3.3
+
 ## [0.11.0] - 2026-12-09
 
 ### Changed

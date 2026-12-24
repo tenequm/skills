@@ -1,18 +1,21 @@
 # Lefthook Reference
 
-Latest: **v2.3.2** (2026-12-07). Single Go binary, no runtime dependency. `go install github.com/evilmartians/lefthook/v2@v2.3.2` needs go1.27.4: v2.2.3 raised its `go.mod` to `go 1.27.4` ("deps: bump Go to 1.27.4", [#1634](https://github.com/evilmartians/lefthook/pull/1634)), while upstream's install page still says "The minimum Go version required is 1.27", so an older 1.27 patch fails under `GOTOOLCHAIN=local` with `requires go >= 1.27.4`. Homebrew, npm, and the GitHub release binaries avoid that floor. A `go get -tool` of v2.2.3 or later raises your own module's `go` line to `1.27.4`.
+Latest: **v2.3.3** (2026-12-14). Single Go binary, no runtime dependency. `go install github.com/evilmartians/lefthook/v2@v2.3.3` needs go1.27.4: v2.2.3 raised its `go.mod` to `go 1.27.4` ("deps: bump Go to 1.27.4", [#1634](https://github.com/evilmartians/lefthook/pull/1634)), while upstream's install page still says "The minimum Go version required is 1.27", so an older 1.27 patch fails under `GOTOOLCHAIN=local` with `requires go >= 1.27.4`. Homebrew, npm, and the GitHub release binaries avoid that floor. A `go get -tool` of v2.2.3 or later raises your own module's `go` line to `1.27.4`.
 
 The config has a JSON schema - "The JSON schema for the config is published at `https://lefthook.dev/schema.json`" - so a `# yaml-language-server: $schema=https://lefthook.dev/schema.json` first line gives editor completion and validation.
 
 Config is discovered at the repo root or in `.config/`, and read fresh on every hook run - "Reinstall is not required when you modify `lefthook.yml`, the configuration file is read every time a git hook is run." Keep exactly one config file: "If there are more than 1 file in the project, only one will be used, and you'll never know which one."
 
-**Hooks re-sync themselves.** "By default, lefthook automatically installs and updates hooks when you run `lefthook run` if the configuration has changed" (v2.2.2 `internal/command/run.go:100`): the next hook run after a config change rewrites every configured shim and installs newly added hook sections, baking in the current `assert_lefthook_installed` and `lefthook:` values (live on 2.2.2: `sync hooks: (pre-push, pre-commit)`). Hooks removed from config are still not pruned. Opt out with `no_auto_install: true`, `lefthook run --no-auto-install`, or (v2.2.3+) `LEFTHOOK_NO_AUTO_INSTALL=1` on one git command - "Unlike the `no_auto_install` configuration option, it applies only to the commands that have it set." - which suits wrappers and CI helpers that run git on someone's behalf. Auto-sync needs one installed hook to fire, so a clone that never ran `lefthook install` stays dormant.
+**Hooks re-sync themselves.** "By default, lefthook automatically installs and updates hooks when you run `lefthook run` if the configuration has changed" (`internal/command/run.go:107` at v2.3.3): the next hook run after a config change rewrites every configured shim and installs newly added hook sections, baking in the current `assert_lefthook_installed` and `lefthook:` values (live on 2.2.2: `sync hooks: (pre-push, pre-commit)`). Hooks removed from config are still not pruned. Opt out with `no_auto_install: true`, `lefthook run --no-auto-install`, or (v2.2.3+) `LEFTHOOK_NO_AUTO_INSTALL=1` on one git command - "Unlike the `no_auto_install` configuration option, it applies only to the commands that have it set." - which suits wrappers and CI helpers that run git on someone's behalf. Auto-sync needs one installed hook to fire, so a clone that never ran `lefthook install` stays dormant.
 
-## v2.1.15 - v2.3.2 Notes
+## v2.1.15 - v2.3.3 Notes
 
+- **Git hook arguments are shell-escaped** (v2.3.3) - in `{0}` and `{1}`-style templates "an argument with spaces stays a single argument", so leave the quotes off the template (lefthook drops them) ([#1620](https://github.com/evilmartians/lefthook/pull/1620)).
+- **Long file lists are no longer cut** (v2.3.3) - "fix: don't drop files when splitting a command with several templates" ([#1704](https://github.com/evilmartians/lefthook/pull/1704)). Before, a file list long enough to be split into batches, in a `run` with a second template such as the `{wrap}` below, silently lost the files after the second batch.
+- **Telemetry is opt-in** (v2.3.3) - "With `metrics` unset or `false`, lefthook makes no network calls."
 - **New output format** (v2.3.0, v2.3.2) - "chore: improve output readability" ([#1689](https://github.com/evilmartians/lefthook/pull/1689)) replaced the emoji output and the `SUMMARY: (done in 0.01 seconds)` line with symbols and a table, e.g. `✗ 1 failed · 10ms`. Anything that greps lefthook's output breaks; read the exit status instead.
 - **`root` matches on a path boundary** (v2.3.2) - "fix: match root directory on a path boundary" ([#1695](https://github.com/evilmartians/lefthook/pull/1695)). Before, "`root: app` also selected files from sibling directories such as `application/` or `app-old/`". A slash-only `root` is now ignored ([#1685](https://github.com/evilmartians/lefthook/pull/1685)).
-- **File lists are NUL-separated** (v2.3.2) - "fix: use zero separated files where possible" ([#1702](https://github.com/evilmartians/lefthook/pull/1702)) runs git with `-z`, so names git would C-quote, or with leading or trailing spaces, reach `{staged_files}`, `{push_files}` and `{all_files}` intact. A regression for names containing backticks or quotes is fixed on master, unreleased ([#1706](https://github.com/evilmartians/lefthook/pull/1706)).
+- **File lists are NUL-separated** (v2.3.2) - "fix: use zero separated files where possible" ([#1702](https://github.com/evilmartians/lefthook/pull/1702)) runs git with `-z`, so names git would C-quote, or with leading or trailing spaces, reach `{staged_files}`, `{push_files}` and `{all_files}` intact. v2.3.3 fixes a regression for names containing backticks or quotes ([#1706](https://github.com/evilmartians/lefthook/pull/1706)).
 - **Interrupted hooks restore hidden changes** (v2.2.3) - "fix: stop hooks on SIGTERM and SIGHUP like on SIGINT" ([#1615](https://github.com/evilmartians/lefthook/pull/1615)), so an IDE cancel or a closed terminal no longer leaves partially staged work stashed.
 - **Parallel `use_stdin` jobs each get the full stdin** (v2.2.3) - "fix: give each stdin consumer an independent reader" ([#1622](https://github.com/evilmartians/lefthook/pull/1622)); before, jobs sharing one reader saw empty or truncated pre-push ref lines. A file matching several `glob` patterns is also no longer listed twice ([#1630](https://github.com/evilmartians/lefthook/pull/1630)).
 - **lefthook's own `git status` no longer takes `.git/index.lock`** (v2.2.4) - "fix: run git status with --no-optional-locks" ([#1655](https://github.com/evilmartians/lefthook/pull/1655)), which made concurrent git processes fail under `fail_on_changes`. Parallel jobs in nested groups also stopped overwriting each other's names and `exclude` lists ([#1654](https://github.com/evilmartians/lefthook/pull/1654)).
@@ -148,7 +151,7 @@ Re-stages files after a fixer rewrote them - "Works **only** for the `pre-commit
 
 **It re-stages the substituted file list, not the files the command actually touched.** Lefthook stages the same list it handed the job - the filtered `{staged_files}` expansion, or the filtered staged set when the job used no file template (`internal/run/controller/job.go:154-180`). A file the command *created*, or fixed while absent from that list, is left unstaged and the commit goes through without the fix.
 
-**Unstaged work is hidden only for *partially staged* files.** The guard asks git for files dirty in *both* the index and the worktree, and if that list is empty it runs the hook with no stash at all (`internal/git/repo.go:219`, `internal/run/controller/guard.go:73-88`). A file carrying only unstaged changes - never `git add`ed - is not hidden, so the hook judges the on-disk file, not the indexed one. Verified live: an unstaged `Justfile` edit was the version the hook executed. Treat any claim that lefthook hides *all* unstaged changes for the hook's duration as wrong for 2.2.2.
+**Unstaged work is hidden only for *partially staged* files.** The guard asks git for files dirty in *both* the index and the worktree, and if that list is empty it runs the hook with no stash at all (`internal/git/repo.go:219`, `internal/run/controller/guard.go:73-88`). A file carrying only unstaged changes - never `git add`ed - is not hidden, so the hook judges the on-disk file, not the indexed one. Verified live: an unstaged `Justfile` edit was the version the hook executed. Treat any claim that lefthook hides *all* unstaged changes for the hook's duration as wrong.
 
 **Worktree hazard: upgrade to 2.2.2, then keep worktree commits serial.** With partially staged files present, lefthook writes two backup patches - `lefthook-unstaged.patch` for those files and, since v2.1.16, `lefthook-unstaged-all.patch` for every unstaged change - and stores a safety stash under the message `lefthook auto backup` (`internal/git/wrapper/wrapper.go:18-19`, `internal/git/wrapper/store_stash.go:3`). Both resolve through the *common* git dir - `git rev-parse --git-path info` and `refs/stash` are shared, not per worktree. Up to 2.2.0 that meant every linked worktree contended for the same patch files and stash entry, so concurrent commits could destroy each other's unstaged changes ([#1529](https://github.com/evilmartians/lefthook/issues/1529)). v2.2.1 names the patches per worktree (`lefthook-unstaged.<worktree>.patch`) and v2.2.2 drops only its own stash, found by hash. One narrower race is still open: [#1619](https://github.com/evilmartians/lefthook/issues/1619) - the backup is found by hash but dropped by position, so a sibling worktree's concurrent stash can be dropped instead (fix in PR [#1626](https://github.com/evilmartians/lefthook/pull/1626), unmerged). Fixed in 2.1.16: [a failed patch re-apply falling back to a bare `git checkout .`](https://github.com/evilmartians/lefthook/issues/1480) that discarded unstaged changes in unrelated files. The `git checkout .` fallback still runs on a conflict (`internal/git/wrapper/discard_all_unstaged_changes.go:3`), but lefthook now re-applies the full-unstaged patch afterwards (`internal/run/controller/guard.go:118-147`).
 
@@ -156,7 +159,7 @@ Re-stages files after a fixer rewrote them - "Works **only** for the `pre-commit
 
 ```yaml
 assert_lefthook_installed: true   # bake an exit-1-if-missing check into the installed hook script
-min_version: 2.3.2               # refuse to run under an older lefthook
+min_version: 2.3.3               # refuse to run under an older lefthook
 ```
 
 `assert_lefthook_installed` is the fix for the dormancy failure mode - "fail (with exit status 1) if `lefthook` executable can't be found in $PATH, under node_modules/, as a Ruby gem, or other supported method."
@@ -200,7 +203,7 @@ pre-commit:
 ```yaml
 # lefthook.yml
 templates:
-  wrap: # empty
+  wrap: ""   # a bare `wrap:` is null and fails `lefthook validate`
 pre-commit:
   commands:
     lint:
@@ -241,7 +244,7 @@ Three install behaviours worth knowing:
 Track lefthook in `go.mod` (`docs/installation/go.md`) and point the shim at it with the `lefthook:` key - "Provide a full path to lefthook executable or a command to run lefthook. Bourne shell (`sh`) syntax is supported."
 
 ```bash
-go get -tool github.com/evilmartians/lefthook/v2@v2.3.2
+go get -tool github.com/evilmartians/lefthook/v2@v2.3.3
 go tool lefthook install
 ```
 
@@ -278,7 +281,7 @@ pre-commit:
 | `CI` | Recognised by `fail_on_changes: ci` and skip/only conditions |
 | `NO_COLOR` / `CLICOLOR_FORCE` | Disable / force colour |
 
-**`LEFTHOOK=0` fails silently open.** `lefthook run` checks the variable before anything else and returns success having done nothing (`internal/command/run.go:50`, which also accepts `false`), and the generated `.git/hooks/*` script exits 0 on the literal `0` before it even looks for the binary (`internal/templates/hook.tmpl:7-9`). A CI job that inherits `LEFTHOOK=0` from its environment goes green without running a single check, and nothing in the output says so.
+**`LEFTHOOK=0` fails silently open.** `lefthook run` checks the variable before anything else and returns success having done nothing (`internal/command/run.go:57`, which also accepts `false`), and the generated `.git/hooks/*` script exits 0 on the literal `0` before it even looks for the binary (`internal/templates/hook.tmpl:7-9`). A CI job that inherits `LEFTHOOK=0` from its environment goes green without running a single check, and nothing in the output says so.
 
 ## Agent Hooks (`ai:`, beta)
 

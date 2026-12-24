@@ -2,7 +2,7 @@
 
 How a Mac app plugs into the system: keyboard handling, drag and drop, sandboxed file access, notifications, watching other processes, Accessibility (AXUIElement), per-process CoreAudio state, login items, XPC helpers, sleep prevention, unified logging, and privacy usage strings. App Intents, Shortcuts, Spotlight entities, widgets and Control Center controls live in app-intents.md.
 
-Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every Swift block typechecked with `swiftc -typecheck -swift-version 6` against the macOS 27.0 SDK (target macOS 26 for the `DropSession` and XPC peer-requirement APIs, which are macOS 26+), with and without `-default-isolation MainActor`; symbols checked in the SwiftUI, XPC and AppKit interfaces and headers. 2026-10-13: app group ID formats re-read from Apple's entitlement docs; `XPCPeerRequirement` members re-read from the XPC `.swiftinterface`.
+Verified on Xcode 27.0 (Swift 6.4, iOS 27.0 / macOS 27.0 SDKs), 2026-10-07: every Swift block typechecked with `swiftc -typecheck -swift-version 6` against the macOS 27.0 SDK (target macOS 26 for the `DropSession` and XPC peer-requirement APIs, which are macOS 26+), with and without `-default-isolation MainActor`; symbols checked in the SwiftUI, XPC and AppKit interfaces and headers. 2026-10-13: app group ID formats re-read from Apple's entitlement docs; `XPCPeerRequirement` members re-read from the XPC `.swiftinterface`. 2026-12-24 (Xcode 27.3): the control-access block compiled for macOS 14 and 27.3 targets; permission names and scopes from Apple's support pages and `AXUIElement.h`; prompt behavior is third-party observation.
 
 ## Contents
 - Keyboard handling
@@ -50,7 +50,7 @@ struct DeleteButtons: View {
 
 - `onKeyPress` only fires for the focused view - make custom views `.focusable()` or nothing arrives. Return `.ignored` to let the event continue up the chain.
 - Menu shortcuts belong on commands (see macos-swiftui.md); `.keyboardShortcut(.defaultAction)` / `.cancelAction` map Return / Esc.
-- System-wide hotkeys (when the app is not active) are not a SwiftUI feature; they need a Carbon `RegisterEventHotKey` wrapper or a third-party package. `NSEvent.addGlobalMonitorForEvents` only observes, cannot consume, and needs the Accessibility permission for key events.
+- System-wide hotkeys (when the app is not active) are not a SwiftUI feature; they need a Carbon `RegisterEventHotKey` wrapper or a third-party package. `NSEvent.addGlobalMonitorForEvents` only observes, cannot consume, and needs the Accessibility permission for key events (renamed in macOS 27, see Accessibility API below).
 
 ## Drag and drop
 
@@ -143,7 +143,7 @@ struct SharedSettingsView: View {
 }
 ```
 
-macOS 27 tightens cross-app data access: reading another team's app data container or app group container is now denied by default (no prompt) and only the user can grant it in Privacy & Security; XProtect may also block access to other teams' app data. Apps can no longer read the TCC database directly. The XProtect rule reaches past containers: "Accessing files created by other developer teams' apps may be denied by default" (178668601) - a helper reading a browser's profile files (Chrome's `Local State` under `~/Library/Application Support`) failed with no prompt on macOS 27, and granting it Full Disk Access fixed it (observed). Handle the read error and point the user at Privacy & Security instead of assuming the file is missing.
+macOS 27 tightens cross-app data access: reading another team's app data container or app group container is now denied by default (no prompt) and only the user can grant it in Privacy & Security; XProtect may also block access to other teams' app data. Apps can no longer read the TCC database directly. The XProtect rule reaches past containers: "Accessing files created by other developer teams' apps may be denied by default" (178668601) - a helper reading a browser's profile files (Chrome's `Local State` under `~/Library/Application Support`) failed with no prompt on macOS 27, and granting it Full Disk Access fixed it (observed). From 27.3, for some apps, a new Full Disk Access request lets the user choose specific folders instead, listed under Files & Folders ([Apple](https://support.apple.com/en-us/149699)), so access may cover some folders only. Handle the read error and point the user at Privacy & Security instead of assuming the file is missing.
 
 ## Notifications
 
@@ -254,9 +254,26 @@ func focusedWindowTitle(prompt: Bool) -> String? {
 ```
 
 Constraints that decide whether a feature is viable:
-- Needs the **Accessibility** permission (System Settings > Privacy & Security > Accessibility), granted per app. `AXIsProcessTrustedWithOptions` with the prompt option opens the request; poll `AXIsProcessTrusted()` afterwards rather than assuming the user said yes.
+- Needs a Privacy & Security permission whose name depends on the OS: Accessibility on macOS 26 and earlier, Device Control and Data Access on early macOS 27 (the setting that Apple's 27.3 notes describe as split), and **System & App Protection Override** from 27.3 for most apps without Apple's assistive-technology entitlement ([Apple](https://support.apple.com/en-us/148830)). Name the right pane in onboarding text. Grants made before 27.3 stay in effect.
+- **Access can be partial from 27.3**: the user picks the apps yours may control, each Ask First or At Any Time, or bypasses protections for all of them ([Apple](https://support.apple.com/en-us/149699)). `AXIsProcessTrusted()` is then true as soon as one app may be allowed, so check the scope (below), treat the answer as advisory, do not cache it, and handle `kAXErrorAPIDisabled` per request.
+- The prompt option asks asynchronously and does not change the return value, so re-check later instead of assuming a yes. Developers report that on 27.3 it shows no dialog for ordinary apps, only an entry in the + list of the pane (not in Apple's notes). Open the pane yourself and say what to click.
+- Posting input (`CGEventPost`) has its own check, `CGPreflightPostEventAccess()`; per-app access is [reported](https://github.com/bevry-vibes/macos-tcc) not to cover it on 27.3, so posting needs the full override.
+- Apple says apps that provide assistive technologies or use Full Disk Access for backup can request an entitlement that keeps the old flow; currently known apps keep it without one, and no details were published as of 2026-12-24 ([macOS 27.3 notes](https://developer.apple.com/documentation/macos-release-notes/macos-27_3-release-notes), 192585326).
 - The grant is keyed to the code signature: re-signing with a different identity (or ad-hoc builds) forces a re-grant (see macos-distribution.md).
 - **Not available to sandboxed apps** - AX-driven features are Developer ID only.
+
+```swift
+enum ControlAccess { case all, some, none }
+
+func controlAccess() -> ControlAccess {
+    guard AXIsProcessTrusted() else { return .none }
+    guard #available(macOS 27.3, *) else { return .all }
+    let everyApp = [kAXTrustedCheckOptionTargetBundleIdentifier: kAXTrustedCheckTargetAllApplications] as CFDictionary
+    return AXIsProcessTrustedWithOptions(everyApp) ? .all : .some
+}
+```
+
+Pass an array of bundle IDs under the same key to ask about the apps you drive.
 
 ## Which processes use audio (CoreAudio per-process)
 
@@ -375,7 +392,7 @@ func runHelper() throws -> XPCListener {
 
 ## Running subprocesses
 
-For a Mac CLI or helper that runs other tools, [Swift Subprocess](https://github.com/swiftlang/swift-subprocess) (1.0, a package from the Swift project) is the async replacement for `Process`: it is built on Swift concurrency, collects output without pipe deadlocks, and works the same on macOS and Linux. `Process` remains fine for fire-and-forget launches; a sandboxed app can launch only binaries inside its own bundle either way.
+For a Mac CLI or helper that runs other tools, [Swift Subprocess](https://github.com/swiftlang/swift-subprocess) (1.0.3 or later, which fixes crashes in `run()` when the child closes stdin early or descriptors run out; a package from the Swift project) is the async replacement for `Process`: it is built on Swift concurrency, collects output without pipe deadlocks, and works the same on macOS and Linux. `Process` remains fine for fire-and-forget launches; a sandboxed app can launch only binaries inside its own bundle either way.
 
 ## Preventing sleep
 
