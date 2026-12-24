@@ -1,7 +1,7 @@
 # Lance performance - combined reference
 
-Everything performance-shaped for Lance in one place - part of the Lance v15 reference
-(`lance-format/lance@v15.0.0-beta.10`; stable pin `v14.0.2`).
+Everything performance-shaped for Lance in one place - part of the Lance v17 reference
+(`lance-format/lance@v17.0.0-beta.4`; stable pin `v15.0.0`).
 **Part A** routes to the official guidance - which lives verbatim in this skill's
 `references/docs/` mirror, so it is pointed at rather than re-copied - and then adds the
 performance behavior upstream has *not* documented, derived from source and commit history.
@@ -17,6 +17,7 @@ performance behavior upstream has *not* documented, derived from source and comm
   - [Performance changes not in the guide (v12, source-derived)](#performance-changes-not-in-the-guide-v12-source-derived)
   - [Performance changes not in the guide (v13-v14, source-derived)](#performance-changes-not-in-the-guide-v13-v14-source-derived)
   - [Performance changes not in the guide (v14-v15, source-derived)](#performance-changes-not-in-the-guide-v14-v15-source-derived)
+  - [Performance changes not in the guide (v15 final-v17, source-derived)](#performance-changes-not-in-the-guide-v15-final-v17-source-derived)
 - [Part B: Field-verified remote-storage practices](#part-b-field-verified-remote-storage-practices)
   - [The governing rule: minimize remote calls first](#the-governing-rule-minimize-remote-calls-first)
   - [Write path](#write-path)
@@ -34,55 +35,56 @@ Read these directly - they are byte-verbatim copies of the upstream docs at the 
 
 | File in `references/docs/` | Heading | Covers |
 |----------------------------|---------|--------|
-| `guide/performance.md` | (entire file) | Logging; trace events (File Audit, Dataset Events, Object Store Throttle Events, I/O Events, Execution Events); Threading Model; Memory Requirements (Metadata Cache, Index Cache, Diagnosing Cache Behavior, Scanning Data + Large allocations and transparent huge pages, Tuning remote scans, Cloud Store Throttling); Fragment Sizing; Conflict Handling + Fragment Reuse Index; Indexes (BTree, Bitmap, Storage Requirements, Performance, Vector Index sizing formulas, AMX) |
-| `guide/update_join.md` | (whole file, new in v15) | Fragment-update join strategy `auto` (default) / `hash` / `sort_merge`; `auto` keeps the hash join only while the input stays within `max_hash_rows` 250,000 and `max_hash_bytes` 1 GiB (`:44`); spillable sort-merge pool defaults to 256 MiB per execution partition (`:133`); `MALLOC_ARENA_MAX` and tuning guidance (`:155-187`) |
-| `guide/data_types.md` | "String and Binary Types" | Per-value (full-zip, values >= 32 KiB) compression: in 2.1/2.2 only `zstd` is honored and an `lz4` request falls back to `zstd` with a warning; 2.3 honors the request; `compression-level` 1 compresses large text/JSON as well as level 3 at about twice the speed (`:33-41`) |
+| `guide/performance.md` | (entire file) | Logging; trace events (File Audit, Dataset Events, Object Store Throttle Events, I/O Events, Execution Events, Memory Events); Threading Model; Memory Requirements (Metadata Cache, Index Cache, Diagnosing Cache Behavior, Scanning Data + Large allocations and transparent huge pages, Tuning remote scans, Cloud Store Throttling); Fragment Sizing; Conflict Handling + Fragment Reuse Index (tables with stable row IDs, v17); Indexes (BTree, Bitmap, Storage Requirements, Performance, Vector Index sizing formulas, AMX) |
+| `guide/update_join.md` | (whole file, new in v15) | Fragment-update join strategy `auto` (default) / `hash` / `sort_merge`; `auto` keeps the hash join only while the input stays within `max_hash_rows` 250,000 and `max_hash_bytes` 1 GiB (`:44`); spillable sort-merge pool defaults to 256 MiB per execution partition (`:133`); from v16 the pool size also budgets LHS fragment decoding under `hash`, and a legacy V1/V2.0 unit that cannot fit is refused (`:49-50,162-176`); `MALLOC_ARENA_MAX` and tuning guidance (`:155-204`) |
+| `guide/compaction.md` | (whole file, new in v17) | The default planner step by step: candidacy order, hard boundaries, index-coverage splits, column repacks, source budgets, binary-copy eligibility, remap and commit phases. It describes v17; check each knob on your pin |
+| `guide/data_types.md` | "String and Binary Types" | Per-value (full-zip, values > 32 KiB) compression: in 2.1/2.2 only `zstd` is honored and an `lz4` request falls back to `zstd` with a warning; 2.3 honors the request; `compression-level` 1 compresses large text/JSON as well as level 3 at about twice the speed (`:33-43`) |
 | `quickstart/full-text-search.md` | "Performance Tips" | FTS index maintenance (incremental `optimize`, coverage monitoring), index configuration best practices, query optimization |
 | `guide/json.md` | "Performance Considerations" | `json_get_*` vs `json_extract`, JSON scalar index on hot paths, nesting depth, strict type conversion, array access |
 | `format/table/transaction.md` | "CreateIndex Compatibility" | Why index creation is safe concurrently with appends/updates/deletes, and why unindexed fragments are fine |
 | `format/index/scalar/fts.md`, `format/index/vector/index.md` | (whole files) | Per-index storage, memory, and training costs |
 | `quickstart/vector-search.md` | (whole file) | ANN build and query tuning walkthrough |
 | `guide/observability.md` | (whole file) | Logging, trace events, object-store metrics |
-| `guide/object_store.md` | "General Configuration", "Local filesystem durability" | `block_size` read-coalescing gap (v13.0.0), `timeout`, retry knobs; v15 adds `scheduler_error_mode` (`best_effort` default, `fail_fast` cancels the rest of one logical request, `:76`), `object_store_cache_prune_threshold` (default 64, `:77`) and opt-in `local_fsync` (`:98-163`) - see also `ops.md` section 13 |
+| `guide/object_store.md` | "General Configuration", "Local filesystem durability" | `block_size` read-coalescing gap (v13.0.0), `timeout`, retry knobs; v15 adds `scheduler_error_mode` (`best_effort` default, `fail_fast` cancels the rest of one logical request, `:90`), `object_store_cache_prune_threshold` (default 64, `:91`) and opt-in `local_fsync` (`:153-218`) - see also `ops.md` section 13 |
 | `guide/distributed_indexing.md` | "Worker Shuffle Memory" | `LANCE_SHUFFLE_MAX_PRELOADED_OFFSETS_BYTES`, the per-shuffle IVF offsets budget (v13.0.0) |
 | `guide/blob.md` | "Open file-like blob handles lazily" | Sequential blob reads buffer 512 KiB by default; `buffer_size=0` for unbuffered |
 
-Provenance: `docs/src/guide/performance.md` was byte-unchanged from `v9.1.0-beta.8` through
-`v11.0.0-beta.2`, then **changed at `v11.0.0-beta.4`** (#8387), which added the "Tuning remote
-scans" section and a `row_id_meta` component to the Row Id Sequence cache key, and **again at
-`v11.0.0-beta.16`** (#8540), which appended the "AMX Acceleration" section (+29 lines, no other
-edit). It then held byte-unchanged through `v12.0.0-beta.6` and **changed again at
-`v12.0.0-beta.12`** (#8936), which rewrote the RQ block for the 5-bit default: new per-row sizing
-formulas, a new worked example (~10.8 GiB -> ~47.3 GiB), and new `Fast`-mode guidance. It held
-again through `v12.0.0` and **changed at `v13.0.0-beta.1`** (#9112, +8 lines), which documented
-`Dataset::frag_reuse_index()` - the first edit to the guide since `v12.0.0-beta.12`. It then held
-byte-unchanged through the `v13.0.0` final and `v14.0.0-beta.1`, and **changed at
-`v14.0.0-beta.2`** (#9709, +5/-4): only the Logging paragraph, which now covers both crates -
-"Lance emits log messages through the `log` crate and structured events through the `tracing`
-crate", and "the Rust library does not install either globally" (`guide/performance.md:7-11`).
-The paragraph grew one line, so every later line shifts +1 against a `v13.x` copy.
+Provenance: `docs/src/guide/performance.md` edits by first tag, so you can tell what your pin's copy
+lacks. #8387 (`v11.0.0-beta.4`) "Tuning remote scans"; #8540 (`v11.0.0-beta.16`) "AMX
+Acceleration"; #8936 (`v12.0.0-beta.12`) the RQ block for the 5-bit default (worked example ~10.8 ->
+~47.3 GiB); #9112 (`v12.0.0-beta.16`) `Dataset::frag_reuse_index()`; #9709 (`v14.0.0-beta.2`) the
+Logging paragraph; #10153 (`v14.0.0-beta.22`) AIMD max rate 5000 -> 10000; and two v15 sections:
 
-Three more edits followed, all additive except the throttle table:
-
-- **`v14.0.0-beta.22`** (#10153, so in the `v14.0.0` final): the AIMD max rate default went
-  5000 -> 10000, and the prose now reads "the default rate grows from 2000 to 10000 requests/s
-  in about 27 seconds. Each operation category has its own rate controller", calling the ceiling
-  "a client-side tuning parameter, not a storage-provider limit" (`guide/performance.md:382-385`).
-- **`v15.0.0-beta.9`** (#10524): "Large allocations and transparent huge pages" (`:290-313`).
-  Decode allocates a fresh buffer per batch; on an 11 GB string scan, page faults cost about as
-  much CPU as decoding, and `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` cut faults 9x and scan time
-  2-3.5x. Opt-in: one 256 MiB allocation measured 0.09 s -> 1.2 s under synchronous THP
-  compaction on a long-running host, so measure on the deployment host first.
-- **`v15.0.0-beta.10`** (#9781): "Diagnosing Cache Behavior" (`:169-270`).
+- #10524 (`v15.0.0-beta.9`) "Large allocations and transparent huge pages" (`:316-339`). Decode
+  allocates a fresh buffer per batch; on an 11 GB string scan, page faults cost about as much CPU as
+  decoding, and `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` cut faults 9x and scan time 2-3.5x. Opt-in:
+  one 256 MiB allocation measured 0.09 s -> 1.2 s under synchronous THP compaction on a long-running
+  host, so measure on the deployment host first.
+- #9781 (`v15.0.0-beta.10`) "Diagnosing Cache Behavior" (`:194-295`).
   `session().cache_diagnostics()` (Python; Java `getCacheDiagnostics()`, Rust
-  `Session::cache_diagnostics()`) returns per-tier activity and occupancy, optionally `by_type`.
-  `lance_cache_warm_*` counters are exported too. `size_bytes()` is now only "the session's
-  deep-size estimate", distinct from the cache-policy weights the diagnostics report.
+  `Session::cache_diagnostics()`) returns per-tier activity and occupancy, optionally `by_type`;
+  `size_bytes()` is only "the session's deep-size estimate".
 
-The mirror is refreshed to `v15.0.0-beta.10`, so every number, default, and recommendation in it
-is current as written. **Any RQ sizing figure or AIMD default you remember from an earlier read of
-this guide is stale** - re-read the block rather than trusting a cached number (the RQ block now
-starts at `:621`). The other perf-bearing sections above remain byte-unchanged across the range.
+Fifteen commits changed it between `v15.0.0-beta.10` and `v17.0.0-beta.4`:
+
+- **In `v15.0.0`.** Compute threads are `num_cpus` minus `min(2, num_cpus / 4)`, was a flat minus 2,
+  so a 4-CPU host gets 3 and a 3-CPU host 3 (`LANCE_IO_CORE_RESERVATION`, #11425). Each AIMD category
+  has its own keys, `lance_aimd_<category>_<setting>` (#11364). `LANCE_IVF_TRAINING_SAMPLE_BLOCK_ROWS`
+  reads the IVF sample in runs, about one request per run instead of per row (#11270).
+  `session.set_index_cache_capacity(...)` / `set_metadata_cache_capacity(...)` resize a live session
+  (#10657). Memory trace events and `peak_reserved_bytes` per execution (#10754, #10866, #11037).
+- **In v16.** The default read-ahead budget is no longer 2 GiB: 1/32 of a finite Linux cgroup limit,
+  clamped to 32 MiB-2 GiB, else 256 MiB, **per scheduler** (#11611). Expect lower memory and possibly
+  slower cold scans; set `io_buffer_size` or `LANCE_DEFAULT_IO_BUFFER_SIZE` to pin it. Native S3
+  GET/HEAD ramps by 600 to 20,000 requests/s (300 to 11,000 in `v15.0.0`), S3 Express starts at 5,000
+  (#11622, #12300). `lance_aimd_backoff_multiplier` (#11704). Memory events cover writes and
+  maintenance too (#11134; #12588 drops a retired operation name).
+- **In v17 (docs only).** `LANCE_IO_THREADS` sets request parallelism per store, not OS threads and
+  not a process-wide cap (#12995). `defer_index_remap` on stable-row-ID tables: every index must
+  store row addresses, and releases older than 17 cannot open the table afterwards (#13373).
+
+The mirror is refreshed to `v17.0.0-beta.4`, so on the `v15.0.0` pin its I/O budget and S3 rate
+defaults are wrong for you. The RQ block starts at `:754`.
 
 ## OpenTelemetry metrics (not in the performance guide)
 
@@ -90,7 +92,10 @@ Beyond the trace events in `guide/performance.md`, Lance can export metrics thro
 `metrics` crate facade (Rust `metrics` feature). The `pylance` wheels are built with the
 `metrics` feature enabled: install the OpenTelemetry extra (`pip install "pylance[otel]"`) and
 call `instrument_lance_metrics`, which registers Lance's metrics as observable instruments on
-your OpenTelemetry `MeterProvider` (`docs/guide/observability.md`, PR #7537).
+your OpenTelemetry `MeterProvider` (`docs/guide/observability.md`, PR #7537). From `v15.0.0` this
+includes process and component memory (`lance_memory_*`), which stays empty until
+`LANCE_MEMORY_OBSERVE=1` or `lance.otel.set_memory_observation(True)`; RSS, cgroup and stage peaks
+need Linux. v16 adds `lance_cleanup_*` phase timings and counters (#12669).
 
 ## Performance changes not in the guide (v10, source-derived)
 
@@ -106,7 +111,10 @@ share**. Shards are `min(cpus / 2, capacity / 4 GiB)`, floor 1, so on a small-CP
 small-capacity configuration a large index partition may never cache at all - with no error and
 no log line, only a persistent miss. If a partition looks uncacheable, compute the per-shard
 share before tuning anything else. Measured FTS gain at concurrency 128: 180.7 -> 1340.6 qps,
-710 -> 96 ms, 47% -> 93% CPU.
+710 -> 96 ms, 47% -> 93% CPU. *Later:* from `v13.0.0` the session's index cache uses a single shard,
+and from v16 (#11609) many lookup shards that borrow each other's budget, so an index entry is
+refused only when it exceeds about the whole cache. The metadata cache keeps the fixed-share rule.
+v16 counts refusals in `oversized_write_rejections` of `cache_diagnostics()` (#12255).
 
 Cache keys also became opaque 16-byte BLAKE3 digests (`CACHE_KEY_FORMAT = "blake3-128-v1"`,
 PR #7878) with **no legacy fallback** - every warm or persisted cache cold-misses once after
@@ -137,12 +145,8 @@ is gone.
 ## Performance changes not in the guide (v11, source-derived)
 
 Same caveat as above: verified against the `v11.0.0-beta.16` source and commit history, absent
-from `docs/src/guide/performance.md`. The section is unchanged at `v15.0.0-beta.10`. The edits to
-`docs/src/guide/performance.md` between `v12.0.0-beta.6` and `v15.0.0-beta.10` are the RQ sizing
-block (#8936), the FRI-inspection paragraph (#9112), the Logging paragraph (#9709), the AIMD
-default (#10153), and the two additive sections above (#10524, #9781). So the official "Tuning
-remote scans" numbers and everything else Part A routes to still stand as written - but the RQ
-sizing figures and the AIMD ceiling do not, and RQ is restated in `references/indexes.md`.
+from `docs/src/guide/performance.md`; paths re-resolved at `v17.0.0-beta.4`. RQ sizing is restated
+in `references/indexes.md`.
 
 **Large commits got much cheaper on the manifest side** (PR #7881). Transactions serialized
 above 20 MiB are no longer inlined into the manifest and live only in their external
@@ -179,11 +183,13 @@ completion.
 
 **Two more budgets joined it at `beta.8`** (PR #8235, `breaking-change`-labeled):
 `max_source_rows: Option<usize>` and `max_source_bytes: Option<u64>`
-(`rust/lance/src/dataset/optimize.rs:278,287`), each also settable as
-`lance.compaction.max_source_rows` / `lance.compaction.max_source_bytes` (`:363-365`). Prefer
+(`rust/lance-table-runtime/src/optimize/planning.rs:240,250`), each also settable as
+`lance.compaction.max_source_rows` / `lance.compaction.max_source_bytes`. A first task larger than
+the budget yields an empty plan; `source_budget_mode="soft"` (`v15.0.0`) admits it so incremental
+runs always progress. Prefer
 these over `max_source_fragments` when fragments vary widely in size - a fragment count is a
 poor proxy for work when one fragment holds 100x the rows of another, and bytes is the closest
-proxy to actual IO. And at `beta.14`, `excluded_fragment_ids: Vec<u32>` (`:295`, PR #8532)
+proxy to actual IO. And at `beta.14`, `excluded_fragment_ids: Vec<u32>` (`:273`, PR #8532)
 keeps named fragments out of planning entirely - the lever for "compact everything except the
 partition currently being written".
 
@@ -193,8 +199,8 @@ flagging here because it is the rare performance change that alters what an inde
 Linux x86_64 with an AMX-FP16 CPU (Intel Granite Rapids / Xeon 6 and newer), `float16` vector
 columns using `dot` route partition assignment through tile instructions. Three gates, all
 required, all silently declining the work when unmet: `float16` + `dot`, `dimension >= 32` (one
-tile pass covers 32 dimensions), and `num_centroids >= 32` (the GEMM steps its centroid loop by
-32 with no partial-tile path). Below those sizes a tile pass costs more than it saves.
+tile pass covers 32 dimensions), and `num_centroids >= 16`
+(32 through v14; #9234 admits 16-centroid blocks from `v15.0.0`, though the official guide still says 32). Below those sizes a tile pass costs more than it saves.
 
 Where it does engage, **index build switches from an approximate graph search over the centroids
 to comparing every vector against every centroid**. Recall improves and partition assignments
@@ -207,7 +213,7 @@ only exists if the build machine had clang >= 16 or gcc >= 13, with `LANCE_AMX_F
 overriding the compiler choice (`rust/lance-linalg/build.rs:27`).
 
 **There is no resident data cache.** A `Session` carries exactly two caches - `index_cache` and
-`metadata_cache` (`rust/lance/src/session.rs:49-70`) - holding structural metadata (manifests,
+`metadata_cache` (`rust/lance/src/session.rs:79-82`) - holding structural metadata (manifests,
 schemas, page tables, row-id maps) and index pages. **Decoded column values are never cached**,
 and there is no caching `ObjectStore` wrapper, so repeatedly taking the same rows re-reads their
 value buffers from the object store every single call. If a workload does repeated point reads
@@ -215,13 +221,13 @@ of a hot row set, the cache to add is your own, above Lance; no amount of `index
 tuning will do it.
 
 What a `Session` *does* buy is sharing. Passing one `Arc<Session>` to several datasets via
-`DatasetBuilder::with_session` (`rust/lance/src/dataset/builder.rs:525`) lets them share
+`DatasetBuilder::with_session` (`rust/lance/src/dataset/builder.rs:421`) lets them share
 index and metadata caches instead of each paying its own cold start - worth doing whenever one
 process opens several datasets, which is the normal shape for a namespace of tables.
 
 **Cold first search on remote storage is dominated by paging indexes in**, and the remedy is
 `prewarm_index(name)` - or `prewarm_index_segments(name, segment_ids)` to warm only chosen
-segments (`rust/lance/src/index/api.rs:194-238`; exposed on the Python `Dataset`). Note what
+segments (`rust/lance/src/index/api.rs:510-560`; exposed on the Python `Dataset`). Note what
 prewarming does *not* fix: it loads index structures, so a query whose cost is dominated by
 **materializing the hit rows' other columns** - scattered point reads, roughly one per
 hit-row-fragment - sees little benefit. Diagnose which half you are in before optimizing;
@@ -229,9 +235,9 @@ prewarm helps the index half only.
 
 **Two per-operation stats structs that callers routinely discard.** Merge-insert returns
 `MergeStats` with `num_inserted_rows` / `num_updated_rows` / `num_deleted_rows` and
-`num_attempts` (`rust/lance/src/dataset/write/merge_insert.rs:2739`) - `num_attempts` is the
+`num_attempts` (`rust/lance/src/dataset/write/merge_insert.rs:1050`) - `num_attempts` is the
 direct read on how much OCC contention a write is actually hitting, which is otherwise
-invisible. And `Scanner::scan_stats_callback` (`rust/lance/src/dataset/scanner.rs:1349`)
+invisible. And `Scanner::scan_stats_callback` (`rust/lance/src/dataset/scanner/builder.rs:528`)
 delivers `ExecutionSummaryCounts` (see `indexes.md`) per scan, giving `iops`, `requests`, and
 `bytes_read` without an `EXPLAIN ANALYZE` round trip - the cheapest way to verify that a
 "minimize remote calls" change actually reduced calls.
@@ -260,11 +266,10 @@ server-side copy instead of streaming bytes through the client. The relevant cas
 movement and copying between prefixes of one bucket. Deep clone separately bounds non-local
 file movement to four concurrent files, overridable via `LANCE_DEEP_CLONE_STREAM_CONCURRENCY`.
 
-**`LANCE_DEFAULT_IO_BUFFER_SIZE`** - the input scan for vector shuffling "uses a 2 GiB I/O
-readahead buffer by default", configurable through this variable
-(`docs/src/guide/performance.md:577` at `v15.0.0-beta.10`). This is a distinct knob from the per-scan
-`io_buffer_size` in the "Tuning remote scans" block, and it is the one that dominates memory
-during a large index build.
+**`LANCE_DEFAULT_IO_BUFFER_SIZE`** sets the I/O read-ahead of every scan that has no explicit
+`io_buffer_size`, including the vector-shuffle input scan that dominates memory in a large index
+build. Unset, that budget was 2 GiB through `v15.0.0`; from v16 it is derived from the cgroup limit
+(provenance note above; `docs/src/guide/performance.md:304-308,709`).
 
 **Blob v2 materialization got a byte budget** (PR #8919, beta.10), wired through the new
 `FilteredReadOptions.materialization_readahead_bytes` (proto field 13). It is "a nonzero upper
@@ -297,17 +302,19 @@ it, "the full Wiki workload searches one partition at k=1 but every partition at
 #9798 (`v14.0.0-beta.12`) extends the calibrated profiles from k=100 to k=100000 and adds
 `search_effort` in 0..1, which "defaults to `None`, resolved internally to 0.5 (Auto). Explicit
 effort takes precedence over fixed `nprobes`; explicit minimum/maximum bounds remain effective"
-(`rust/lance/src/dataset/scanner.rs:2426`). "Effort controls routing work, not a recall
+(`rust/lance/src/dataset/scanner/builder.rs:1146`). "Effort controls routing work, not a recall
 guarantee", and the PR claims no performance measurements. For any benchmark that spans these
-versions, pin `nprobes` (equal minimum and maximum select fixed probing).
+versions, pin `nprobes` (equal minimum and maximum select fixed probing). v16 moved Auto again
+(#11615): a filter or deletions raise the probe budget at large k, which at k=100,000 with a 10%
+filter took mean recall from 51.29% to 96.90% for 7-23% more p95 latency.
 
 **The DataFusion spill pool now scales with cores, and concurrent builds stop sharing one.**
 Through v12, `mem_pool_size()` was 150 MiB x `target_partition.unwrap_or(1)` - one partition's
 budget feeding a session that ran one partition per core, so concurrent sort-heavy work failed
 with `ResourcesExhausted ... ExternalSorterMerge`. #9183 (`v13.0.0-beta.5`) multiplies by
 `target_partition.unwrap_or_else(get_available_parallelism)`
-(`rust/lance-datafusion/src/exec.rs:309,322-338`), and #9408 (`v13.0.0`) gives every spilling
-execution a fresh session and pool instead of a cached shared one (`exec.rs:447-452`). The cost
+(`rust/lance-datafusion-exec/src/exec.rs:455-502`), and #9408 (`v13.0.0`) gives every spilling
+execution a fresh session and pool instead of a cached shared one. The cost
 is stated upstream: "concurrent executions can consume multiples of `LANCE_MEM_POOL_SIZE` and
 `LANCE_MAX_TEMP_DIRECTORY_SIZE`. On resource-constrained hosts, limit concurrent index builds or
 size those per-execution budgets accordingly." The Part B `LANCE_MEM_POOL_SIZE` bullet has the
@@ -328,13 +335,13 @@ table above, detailed in `ops.md` sections 13 and 15.1.
 
 ## Performance changes not in the guide (v14-v15, source-derived)
 
-Verified against `v15.0.0-beta.10` source and PR bodies; first tag given per item. Items marked
-`v14.0.0` are in the `v14.0.2` stable pin; `v15.0.0-beta.*` items are not.
+Verified against `v15.0.0-beta.10` source and PR bodies, paths re-resolved at `v17.0.0-beta.4`;
+first tag given per item. Every item is in the `v15.0.0` stable pin.
 
 **The default HNSW search `ef` is floored at 256** (#9073, `v15.0.0-beta.2`).
-`DEFAULT_MIN_EF = 256` (`rust/lance-index/src/vector/hnsw/builder.rs:1488`); an unset `ef` is now
-`max(1.5 * k * refine_factor, 256)` (`:1509`), and an explicit `ef` still wins in both
-directions. The PR's single-partition measurements at k=10 (the default IVF_HNSW target of 1M rows
+`DEFAULT_MIN_EF = 256` (`rust/lance-index/src/vector/hnsw/builder.rs:1823`); an unset `ef` is now
+`max(1.5 * k * refine_factor, 256)` (`:1842-1852`), and an explicit `ef` still wins in both
+directions. From v16 (#11612) the floor is `min(256, nodes in the partition graph)`. The PR's single-partition measurements at k=10 (the default IVF_HNSW target of 1M rows
 per partition makes routing inert below ~2M rows): GIST1M recall@10 0.567 -> 0.925 at p50 1.0 ->
 3.5 ms, SIFT1M 0.828 -> 0.980 at 0.8 -> 1.7 ms, with bytes per query unchanged. Queries with
 `k * refine_factor` above 171 are unaffected. Default-`ef` HNSW benchmarks do not compare across
@@ -362,7 +369,7 @@ a segment with no selectable rows. Index and partition loading is "not cancelled
 win is CPU, not I/O. FTS keeps the original scoring statistics.
 
 **Vector segments can be consolidated without retraining** (#10335, `v15.0.0-beta.2`).
-`OptimizeOptions::consolidate(max_rows)` (`rust/lance-index/src/optimize.rs:137`) merges a suffix
+`OptimizeOptions::consolidate(max_rows)` (`rust/lance-index/src/optimize.rs:190`) merges a suffix
 of complete vector segments within a physical-row budget. Shared models merge directly, differing
 models re-encode only the selected coverage with the newest segment's model, and it "never
 trains". Legacy formats, shallow-clone sources and tagged fragment reuse are unsupported.
@@ -370,15 +377,15 @@ trains". Legacy formats, shallow-clone sources and tagged fragment reuse are uns
 **Deletion reads got two GET-saving paths.**
 
 - #10163 (`v14.0.0-beta.24`, in `v14.0.0`): `TakeBuilder::with_ignore_deletions`
-  (`rust/lance/src/dataset/take.rs:532`; Python `_take_rows(..., ignore_deletions=True)`,
-  `python/python/lance/dataset.py:1703`) skips reading every fragment's deletion file when
+  (`rust/lance/src/dataset/take.rs:653`; Python `_take_rows(..., ignore_deletions=True)`,
+  public as `take_row_ids` from v16, `python/python/lance/dataset.py:2607`) skips reading every fragment's deletion file when
   building the row-id index. Measured on a 26,543-fragment table with 10,393 deletion files: the
   first take of a process dropped 30,264 -> 19,871 GETs and 49.1 -> 39.6 s. Use it only for ids
   known to be live, since a deleted row may come back with its stored values.
 - #10164 (`v15.0.0-beta.8`): table config `lance.deletions.inline_max_bytes`
-  (`rust/lance/src/dataset/deletions.rs:25`) keeps small deletion vectors in fragment metadata
+  (`rust/lance-table-runtime/src/io/deletion.rs:125`) keeps small deletion vectors in fragment metadata
   "with no `_deletions/` object". Any inline vector sets reader and writer
-  `FLAG_INLINE_DELETIONS` (`1 << 19`, `rust/lance-table/src/feature_flags.rs:138,272-280`), and
+  `FLAG_INLINE_DELETIONS` (`1 << 19`, `rust/lance-table/src/feature_flags.rs:157,644-652`), and
   the migration is one-way - resetting the budget to 0 does not externalize existing vectors - so
   "readers must be upgraded before migration".
 
@@ -389,12 +396,73 @@ trains". Legacy formats, shallow-clone sources and tagged fragment reuse are uns
 - #10541 (`beta.8`): automatic cleanup now keeps tagged versions instead of failing. Before, the
   commit hook "only logged that failure", so auto-cleanup skipped every reclamation once an old
   tag became eligible, and untagged versions accumulated.
-- #9438 (`beta.9`): `expire_versions` (`rust/lance/src/dataset/expire.rs:348`; Python
+- #9438 (`beta.9`): `expire_versions` (`rust/lance/src/dataset/expire.rs:381`; Python
   `expire_versions(before=..., before_version=...)`) deletes only manifests and never reads them.
   On a table with a very large version backlog the docstring puts the difference at "hours
   against minutes". Data files become unreferenced for the next `cleanup_old_versions`, so the
   intended order is expire, then clean up. Its `keep_one_per` thinning carries a documented
   rollback risk on an actively committing table, and is meant for repair, not as a default.
+
+## Performance changes not in the guide (v15 final-v17, source-derived)
+
+Verified against `v17.0.0-beta.4` source and PR bodies. On the `v15.0.0` pin only the first group
+applies; v16 items are in `v16.0.0-rc.3`, v17 items in betas only. Changes the guide does document
+(I/O budget, S3 rates, compute threads) are in the provenance note above.
+
+**In `v15.0.0`.**
+
+- **Compaction stops rewriting byte-full files** (#10681, breaking). A fragment under the row target
+  is no longer a candidate once its main data file reaches `min_bytes_per_file`, default 95% of
+  `max_bytes_per_file` (also `lance.compaction.min_bytes_per_file`). See Part B, "Compaction
+  non-convergence".
+- **Cleanup deletes in bulk** (#10787): non-manifest candidates go out in 1,000-path requests once a
+  batch holds 100. `delete_rate_limit` still counts paths, not requests.
+- **Version listing pages** (#11007, #10966): `versions(offset=, limit=, descending=)` reads only that
+  page's manifests, `count_versions()` reads none, and `versions()` now reads them concurrently.
+- **`take(..., io_parallelism=N)`** (#11353) caps one take's active data reads. Unset, a take over many
+  fragments can exceed `LANCE_IO_THREADS`, because each fragment has its own scheduler.
+- **`array_length(col)`, its comparisons and NULL checks skip element payloads** (#10759) on V2.1+.
+
+**New in v16.**
+
+- **A read memory limit per session** (#10802): `Session::with_read_memory_limit(bytes)`, Python
+  `lance.Session(read_memory_limit=...)` only from v17 (#12794). It is shared by every dataset opened
+  with that session and covers scans, takes, Blob v2 payloads and compaction. "It limits what reads
+  admit, not the process's memory": caches, sorts and joins are outside it. Off by default.
+- **Wide scans return smaller batches by default** (#11619): with no batch size set, V2.1+ scans
+  target 16 MiB per batch when 8,192 rows would exceed it. Filtered scans with variable-width columns
+  keep row batching. Do not assume 8,192-row batches.
+- **`ORDER BY col LIMIT n` can stop early on a BTree** (#11124, #11846, #12214): it reads the index in
+  key order instead of sorting, also over partially covered data. On stable-row-ID tables it needs full
+  coverage and no filter. `ordered_index="auto"` is the
+  default; `"required"` fails with the reason it declined (#11925), `"off"` restores the sort.
+- **Compaction builds the compact index remap by default** (#9961): `index_remap_mode` was `direct`
+  through `v15.0.0` (table config `lance.compaction.index_remap_mode`). For 100M rows the map peaked at
+  51 MB instead of 4.8 GB.
+- **Cold IVF partition reads can be one GET** (#12147, #12396). New IVF_PQ, IVF_RQ, IVF_SQ and
+  IVF_FLAT files store each partition's columns together when `num_partitions * columns <= 65,536`;
+  the layout is a write-time property, so only rebuilt or merged segments have it. HNSW variants are
+  excluded. Switches: `LANCE_IVF_COLOCATE_PARTITION_PAGES`, `LANCE_FILE_SINGLE_GET_RANGE=0`.
+- **Large cloud takes bridge gaps up to 256 KiB** (#12423) when one request queues more than four
+  waves of the store's I/O parallelism. An explicit `block_size` turns this off.
+- **One fewer PUT per commit, opt-in** (#11232): `disable_transaction_file=True` keeps the transaction
+  only in the manifest. Set it per write; readers older than 14.0 cannot rebase across such a version.
+- **`LANCE_IVF_REQUEST_PLANNER=warp`** (#11637, opt-in) loads a search's uncached partitions in one
+  planned read; not for IVF_RQ.
+
+**New in v17 (betas).**
+
+- **An unfiltered top-k reads wide columns only for the winners** (#13120). `order_by` + `limit` up to
+  10,000 used to read every projected column of every row: 5.10 s -> 0.22 s cold for limit 10 on 1M
+  rows with a 256-d vector.
+- **`merge_insert` memory follows the source** (#12489): plan, scan and join share one pool sized by
+  `LANCE_MEM_POOL_SIZE`. Before, a small partial-schema upsert "could hold the whole target table in
+  memory, outside any pool".
+- **`WriteParams::overlap_data_manifest_write`** (Rust, default false; #13004, #13233) runs a small
+  data-file PUT (16 MiB budget) alongside the commit's LIST and rebase for appends and `merge_insert`.
+- **`get_table_stats` `total_bytes`** (#12817) is now physical file size, so it reads higher and
+  counts dropped columns until compaction.
+- **`memory://` stores use the lite scheduler** (#13372): in-memory benchmarks do not compare across it.
 
 ---
 
@@ -423,7 +491,7 @@ concrete starting point for bandwidth-constrained access:
 
 | Knob | Suggested start | Why |
 |------|-----------------|-----|
-| `LANCE_IO_THREADS` | 8 | Cloud stores default to **64**, "intended for high-bandwidth, in-region access and can be too aggressive across regions or over the public internet" |
+| `LANCE_IO_THREADS` | 8 | Cloud stores default to **64**, which "can be too aggressive across regions or over the public internet"; it is per store, not a process-wide cap |
 | `fragment_readahead` | 1 | "Set it to `1` to match the fragment-level I/O pattern, then increase it if the storage connection has spare bandwidth" |
 | `batch_readahead` | 2 | Bounds decode-ahead work |
 | `io_buffer_size` | 64 MB | Caps in-flight buffered bytes |
@@ -455,35 +523,36 @@ round trips.
   append path the same copy took 18.2 min / 1 commit. A bounded A/B on one delta measured
   3,890 ms (merge) vs 882 ms (append).
 - **The anatomy of that cost: a commit is three sequential round trips.** A LIST of `_versions/`
-  (the conflict scan - *not* a HEAD of the latest manifest), then an unconditional awaited PUT of
+  (the conflict scan - *not* a HEAD of the latest manifest), then an awaited PUT of
   the `.txn` file, then the conditional PUT of the manifest itself (`PutMode::Create`,
-  `rust/lance-table/src/io/commit.rs:1569`). On non-lexically-ordered stores a fourth
+  `rust/lance-table/src/io/commit.rs:2424`). On non-lexically-ordered stores a fourth
   best-effort hint PUT follows. The LIST runs on **every attempt** by design, so a contended
   commit multiplies all three. At 50-100 ms RTT that is 150-300 ms per commit before any data
   moves - which is why commit count dominates.
   Note that inlining a sub-20 MiB transaction into the manifest cuts *read* round trips, not
-  write ones: the separate `.txn` file is written either way.
+  write ones: the separate `.txn` file is written either way through v15. From v16
+  `disable_transaction_file` drops that PUT per commit (Part A, v15 final-v17).
 - **Composite `merge_insert` keys are index-accelerated now - re-measure if you avoided them.**
   Lance used to accelerate only a *single-column* merge key, so any composite key fell back to
   scanning the key columns on every merge to locate rows (field-measured at an older pin: 143
-  MiB read to write 8 rows, 6.36 s per call). At v12 `indexed_join_keys` probes **each** join
-  column that has a scalar index supporting exact equality, ANDs the probes inside one
-  `MapIndexExec`, and lets the downstream hash join filter on the full composite key -
-  "unindexed columns simply do not prune the candidate set - they are checked by the
-  post-filter" (`rust/lance/src/dataset/write/merge_insert.rs:1188`). Fragments outside the
-  *intersection* of the participating indexes' bitmaps still scan. The design advice inverts:
-  index the key columns rather than collapsing to one synthetic key.
-- **`Dataset::versions()` costs O(history) remote round trips, not one.** Manifests are named
-  `{u64::MAX - version}.manifest` (`rust/lance-table/src/io/commit.rs:86`) and the call issues a
-  `list_manifest_locations` followed by a `read_manifest` **per location**
-  (`rust/lance/src/dataset.rs:2608-2610`). On a version-bloated remote store this is a fetch
-  storm, with individual reads hitting the 120 s timeout. A second, non-storage reason to keep
-  history short - and a reason not to call `versions()` on a hot path at all.
+  MiB read to write 8 rows, 6.36 s per call). Since v12, when **every** join column has a scalar
+  index supporting exact equality (`indexed_join_keys`,
+  `rust/lance/src/dataset/write/merge_insert/job.rs:212`), Lance ANDs one probe per column inside one
+  `MapIndexExec` and the downstream hash join filters on the full composite key. Fragments outside
+  the *intersection* of the indexes' bitmaps still scan. The design advice inverts:
+  index all the key columns rather than collapsing to one synthetic key.
+- **`Dataset::versions()` costs O(history) remote reads, not one.** Manifests are named
+  `{u64::MAX - version}.manifest` (`rust/lance-table/src/io/commit.rs:103`) and the call lists them
+  and reads **every** one (`rust/lance/src/dataset.rs:2874`). On a version-bloated remote store this
+  is a fetch storm, with individual reads hitting the 120 s timeout. `v15.0.0` runs the reads
+  concurrently (#10966), which shortens the call but not the request count; use
+  `versions(limit=1, descending=True)`, `count_versions()` (both #11007) or `version()` instead. A
+  second, non-storage reason to keep history short.
 - **Use `Append` for append-shaped data; reserve `merge_insert` for genuine upserts.**
   Merge is commit-latency-bound on object storage; append is bandwidth-bound.
 - **`merge_insert` accelerates only when *every* `on` column is indexed.** The v7/v8 rule was
   stricter - exactly one join column - but at v10+ the dispatch requires that all `on` columns
-  carry an exact-equality scalar index (`rust/lance/src/dataset/write/merge_insert.rs:1323`),
+  carry an exact-equality scalar index (`rust/lance/src/dataset/write/merge_insert/route.rs:211-222`),
   plus `use_index == true` and `delete_not_matched_by_source == Keep`. A **partially** indexed
   composite key silently falls through to a full-table join. The cost lands in the read, not the
   write: a measured 8-row update wrote one data file and one deletion vector but **read ~143
@@ -498,10 +567,10 @@ round trips.
   ~100 units per commit was 17 MB in 1.6 s.
 - **When batching is not enough, coalesce the commits themselves.** Lance has a public primitive
   for this that the docs barely surface: write N batches with
-  `InsertBuilder::execute_uncommitted()` (`rust/lance/src/dataset/write/insert.rs:133`), which
+  `InsertBuilder::execute_uncommitted()` (`rust/lance/src/dataset/write/insert.rs:236`), which
   writes data files and returns a `Transaction` **without** committing, then publish them all with
   one `CommitBuilder::execute_batch(Vec<Transaction>)`
-  (`rust/lance/src/dataset/write/commit.rs:560`) for a single manifest bump. The data-file writes
+  (`rust/lance/src/dataset/write/commit.rs:658`) for a single manifest bump. The data-file writes
   can be fanned out concurrently; only the final commit is serialized. **Append-only for now** -
   the API's own warning reads "Only works for append transactions right now. Other kinds of
   transactions will be supported in the future." This is the right shape for a micro-batching
@@ -514,18 +583,24 @@ round trips.
   birth commit for free.
 - **Append retries are not idempotent.** Unlike `merge_insert` (which no-ops on re-read),
   a retried append after a lost commit ack duplicates rows, and Lance has no unique
-  constraint - OCC does not conflict two writers inserting the same new key. Retry only
+  constraint: two appends of the same new key both commit, and so do two `merge_insert`s whose `on`
+  column is not the table's unenforced primary key. **When `on` is exactly the declared primary key**
+  (field metadata `lance-schema:unenforced-primary-key`), the second `merge_insert` conflicts and its
+  retry sees the first one's row (run on 14.0.3, 15.0.0 and 17.0.0b4). So "read the existing keys,
+  then append the missing ones" needs a single writer per key range. Retry only
   on genuine commit-conflict errors, and verify with `COUNT(*)` vs `COUNT(DISTINCT pk)`,
-  not just missing-row checks.
+  not just missing-row checks. `v15.0.0` adds a Rust-only remedy (#11411):
+  `CommitBuilder::with_append_idempotency_property` makes a resubmitted append report the version that
+  already won (`Error::append_already_committed_version()`) instead of duplicating it.
 - **Match Lance's typed conflict errors before wrapping them.** `CommitConflict`,
   `RetryableCommitConflict`, and `TooMuchWriteContention` are distinct variants
-  (`rust/lance-core/src/error.rs:176,193,202`). Erasing them into an opaque application error
+  (`rust/lance-core/src/error.rs:218,235,244`). Erasing them into an opaque application error
   early - `anyhow`, a generic `Storage` variant - makes every exhausted retry indistinguishable
   from a storage outage, and the retry loop can no longer tell "rebase and try again" from
   "give up". Match at the Lance boundary, not after three layers of `?`.
 - **The same goes for "index absent".** `drop_index` on a missing name returns
-  `Error::IndexNotFound` (`rust/lance/src/index/lifecycle.rs:351-356`, variant at
-  `rust/lance-core/src/error.rs:318`). A check that string-matched "not found" in the error text
+  `Error::IndexNotFound` (`rust/lance/src/index/lifecycle.rs:2024`, variant at
+  `rust/lance-core/src/error.rs:324`). A check that string-matched "not found" in the error text
   broke once application context wrapped the error, because only the outer message printed. A
   heal path that dropped an optional vector index then failed on every store too small to have
   built one. Match the variant, or downcast through the wrapper.
@@ -535,65 +610,66 @@ round trips.
   freshness window defeats this: measured, an update racing a fragment rewrite exhausted all 3
   application-level attempts in about 1 s, because every attempt reran on the same cached
   snapshot. Expire or refresh the handle after each failed attempt.
-- **`merge_insert` silently changes execution mode with the source schema shape.** When the
-  source schema is a strict subset of the target's and unmatched rows are kept, the builder
-  routes to `RewriteColumns` (a cheap column update) rather than rewriting whole fragments
-  (`rust/lance/src/dataset/write/merge_insert.rs:2232-2260`). Passing a full-schema source for
-  what is logically a two-column update therefore costs dramatically more, with no warning.
-  Project the source down to the key plus the columns actually being updated.
+- **`merge_insert` silently changes execution mode with the source schema shape and the index.** A
+  source with only the key plus the updated columns can patch those columns in place **only when every
+  `on` column is indexed**; without the index the default (`MergeInsertWriteMode::Auto`) deletes the
+  matched rows and writes whole new ones (`rust/lance/src/dataset/write/merge_insert/route.rs:211-268`).
+  Through `v15.0.0` an indexed key always patches. From v16 (#12100) `Auto` prices both ways from stored
+  column sizes and rewrites the matched rows when that is fewer bytes: 2 of 20,000 matched rows patched
+  on 15.0.0 but moved to a new, unindexed fragment on 16.0.0rc3 and 17.0.0b4. Tables with stable row IDs
+  or blob columns still patch. `write_mode("rewrite_columns")` forces the patch, with or without an index.
+  A full-schema source always rewrites rows, with no warning.
+  Project the source down to the key plus the columns actually being updated, and index the key.
 - **Local-filesystem durability is delegated, not added - by default.** Lance's `file://` store is
-  `object_store::LocalFileSystem` (`rust/lance-io/src/object_store/providers/local.rs:14,25`,
-  `object_store 0.14.2`). Through `v14.0.2` Lance issues no fsync of its own on the commit path,
-  and on v15 that is still the default. Whatever crash-durability guarantee you get on a local
+  `object_store::LocalFileSystem` (`rust/lance-io/src/object_store/providers/local.rs:15,26`,
+  `object_store 0.14.3`). Through `v14.0.3` Lance issues no fsync of its own on the commit path,
+  and on v15-v17 that is still the default. Whatever crash-durability guarantee you get on a local
   dataset is that crate's, so do not assume a returned commit means the manifest bytes survived a
   power loss. **From `v15.0.0-beta.6`** (#9609) the opt-in storage option `local_fsync="true"`
   syncs local data, transaction and manifest files, plus directory entries on Unix, before a
-  write reports success (`references/docs/guide/object_store.md:98-163`; Windows has no portable
+  write reports success (`references/docs/guide/object_store.md:153-218`; Windows has no portable
   directory sync). It is a store setting, not a dataset property, so pass it on every writing open.
   See the next subsection for what the default costs you in practice.
 
 ## Local-filesystem crash safety and recovery
 
 This is the sharpest edge in Part B, because the failure is **permanent and silent** and has no
-analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
+analogue on object storage. Mechanism, verified at `v11.0.0-beta.2` and re-run on 15.0.0 and
+17.0.0b4 (a zero-length and a bad-magic latest manifest both refuse to open; renaming it aside
+opens N-1):
 
 - **Latest-version resolution is "highest number wins", with no fallback.** On a local store
-  Lance scans `_versions/` and keeps the maximum
-  (`rust/lance-table/src/io/commit.rs:693-694`, `current_manifest_local`, selected first for
-  local at `:283-286`). A manifest that exists but is truncated or zero-length is a hard error -
-  "Invalid format: file size is smaller than 16 bytes"
-  (`rust/lance-table/src/io/manifest.rs:60-63`) or "Invalid format: magic number does not match"
-  (`:68`) - propagated straight up by `Dataset::latest_manifest`
-  (`rust/lance/src/dataset.rs:1180`). The only error the open path swallows is `NotFound`
-  (`rust/lance/src/io/commit.rs:313`), and corruption is not `NotFound`. **There is no
+  Lance scans `_versions/` and keeps the maximum (`current_manifest_local`,
+  `rust/lance-table/src/io/commit.rs:696`). A manifest that exists but is truncated or zero-length is
+  a hard error naming the file - "Invalid format: manifest is only 0 bytes (minimum 16)" or "Invalid
+  format: magic number does not match" (`rust/lance-table/src/io/manifest.rs:86,105`; on 14.0.3 a
+  zero-length one reads "Invalid range 0..0 for object of size 0 bytes" and does not name the file). **There is no
   "fall back to version N-1" anywhere.** So an unclean stop that creates the manifest without
   flushing its bytes leaves a dataset that will not open, even though version N-1 is fully
   intact on disk.
 - **Editing `latest_version_hint.json` back does nothing.** On a local store the hint file is
-  never read at all - `current_manifest_path` branches on `object_store.is_local()` before the
-  hint path is considered (`commit.rs:283-291`). It *is* written on local now (`:79`, gated by
-  `version_hint_globally_enabled() && !list_is_lexically_ordered`, `:328`), but writes are
-  best-effort and it "never affects correctness (readers verify the hinted version and probe
-  upward from there)" (`:340-341`). Rewinding it is inert.
+  never read when the directory scan succeeds - `current_manifest_path` takes the local branch before
+  the hint is considered (`commit.rs:360-376`). It *is* written on local (`uses_version_hint`,
+  `:408`), but writes are best-effort and the hint "never affects correctness (readers verify the
+  hinted version and probe upward from there)". Rewinding it is inert.
 - **The repair is to move the poisoned manifest aside**, not to touch the hint: quarantine
   (never delete) the sub-16-byte `*.manifest` files under `_versions/`, and the next-highest
   intact version becomes latest again. Rename rather than remove, so a misdiagnosis is
   reversible.
 - **Then validate with a scan, not with `count_rows`.** `count_rows(None)` sums
   `physical_rows - deletions` straight from fragment metadata and opens no data file when the
-  manifest carries the counts (`rust/lance/src/dataset/fragment.rs:1375-1379`, summed at
-  `rust/lance/src/dataset.rs:1664-1671`). A zeroed or truncated data file that a surviving
+  manifest carries the counts (`rust/lance-table-runtime/src/table.rs:764`). A zeroed or truncated data file that a surviving
   manifest still references is completely invisible to it - the row count reports fine while
   the data is unreadable. Only a drained scan proves integrity.
 - **Object storage is structurally immune to this.** S3-style PUTs are atomic, so a killed
   writer leaves *no object* rather than an empty one, and there is no half-written manifest to
   poison the version sequence. This is a local-store-only failure class.
 - If you run Lance on a local filesystem on hardware that can lose power, the mitigation on
-  `v15.0.0-beta.6`+ is `local_fsync="true"` (above). On `v14.0.2` and earlier it is an
+  `v15.0.0-beta.6`+ is `local_fsync="true"` (above). On `v14.0.3` and earlier it is an
   fsync-on-write `WrappingObjectStore` (file plus parent directory after every put,
   multipart-complete, copy, and rename) installed innermost in the store-wrapper chain and gated
   to local URLs only. On every version, add a `_versions/` walk on open that rename-quarantines
-  undersized manifests: #9609 makes the corrupt-file error name its path, but "Opening a corrupt
+  undersized manifests (still needed at `v17.0.0-beta.4`): #9609 makes the corrupt-file error name its path, but "Opening a corrupt
   latest version still fails instead of selecting an older version". A later A/B put a number on
   the fsync layer's cost, superseding an earlier
   "not detectable" reading: **+5.54 s real on a 130.86 s sync, +4.2%** - and that is with
@@ -643,16 +719,16 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
   newest rows from results. Only enable it when no unindexed tail exists, and keep a
   tail-recall regression test. On v11, an unindexed tail additionally disqualifies the
   posting-backed compound FTS scorer (section 11.3), so it costs plan quality too.
-- **Know exactly what the flat arm does, because it bounds your commit cadence.** Read the
-  branch at `rust/lance/src/dataset/scanner.rs:7132-7153` (`v14.0.0-beta.14`). It scans **every**
-  unindexed fragment, and two properties make that cost scale badly. First, the filter is applied
-  as a post-scan `LanceFilterExec` over the scanned rows rather than through scalar indexes - the
-  code says so outright: "we could try and use the scalar indices here to reduce the scope of this
-  scan but the most common case is that fragments newer than the vector index are also newer than
-  the scalar indices." Second, **limit/offset is not pushed down** - "Can't pushdown limit/offset
-  in an ANN search" - so a `k` of 10 does not shrink the scan. A selective filter therefore does
+- **Know exactly what the flat arm does, because it bounds your commit cadence.** It scans **every**
+  unindexed fragment, and two properties make that cost scale badly. First, through `v15.0.0` the
+  filter is always applied as a post-scan `FilterExec` over the scanned rows, even when a scalar
+  index covers them. From v16 (#11615) covered tail fragments go through the scalar index
+  (`use_scalar_index_for_residual`, `rust/lance/src/dataset/scanner/vector.rs:1366`; a plain
+  comparison only when the index covers the whole tail). Both plans confirmed with `explain_plan` on
+  15.0.0 and 17.0.0b4. So from v16, folding the cheap scalar index more often than the vector index
+  shrinks this arm. Second, **limit/offset is not pushed down**, so a `k` of 10 does not shrink the
+  scan. Without that index coverage, a selective filter does
   not save you here the way it does on the indexed arm.
-
   The practical consequence: every commit adds at least one fragment, and every fragment stays on
   this arm until the next `optimize_indices`. Query cost grows roughly linearly with **commits
   since the last fold**, not with rows. A one-second ingest cadence against hourly folds means
@@ -661,7 +737,7 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
   bigger machine.
 - **Measuring the backlog: there is no `count_unindexed_rows()`.** The supported API is
   `Dataset::unindexed_fragments(idx_name)` on the `DatasetIndexInternalExt` trait
-  (`rust/lance/src/index.rs:2548`) - public, but carrying "Internal use only. No API stability
+  (`rust/lance/src/index/loading.rs:703`) - public, but carrying "Internal use only. No API stability
   guarantees", so pin your Lance version if you depend on it. `index_statistics()` does surface
   `num_unindexed_rows`, but only inside an untyped JSON string and at the cost of a full
   `count_rows`. Prefer counting rows in the returned fragments.
@@ -688,13 +764,15 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
   retention window are pinned by design, so an optimize pass over a young store legitimately
   reclaims zero. Know your actual window before calling it a leak: Python's
   `cleanup_old_versions` defaults `older_than` to **14 days** when none of `older_than`,
-  `retain_versions` or `versions` is given (`python/python/lance/dataset.py:2823-2827`), while
+  `retain_versions` or `versions` is given (`python/python/lance/dataset.py:4190-4194`), while
   automatic cleanup uses whatever `lance.auto_cleanup.older_than` the dataset config carries - the
-  docs example sets `"3600s"` (`docs/src/guide/read_and_write.md:976`), which is where a "one hour" default
+  docs example sets `"3600s"` (`docs/src/guide/read_and_write.md:1858`), which is where a "one hour" default
   is easily misremembered from. Never benchmark space reclamation on a store younger than the
   window actually in force.
 - **A second, independent floor: unverified files are held for 7 days.**
-  `UNVERIFIED_THRESHOLD_DAYS = 7` (`rust/lance/src/dataset/cleanup.rs:532`) is hardcoded. With
+  `UNVERIFIED_THRESHOLD_DAYS = 7` (`rust/lance/src/dataset/cleanup.rs:573`) is hardcoded through v16;
+  v17 makes it the default of `unverified_min_age` (Python, #13049; Rust `with_unverified_min_age`).
+  Lengthen it if a staged write can take over a week to commit. With
   the default `delete_unverified=false`, any file not reachable from a manifest but newer than
   7 days is treated as possibly-in-progress and refused for deletion **regardless of
   `older_than`**. Shortening the retention window does not touch this floor, so a store can sit
@@ -710,24 +788,24 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
   re-checked at `v14.0.0-beta.14` (a design review, not field-measured):
   1. **Rewrite the affected fragments.** Compaction only self-rewrites a fragment whose deleted
      share exceeds `materialize_deletions_threshold`, default `0.1`
-     (`rust/lance/src/dataset/optimize.rs:353,931-934`), so a full-size fragment with a few
+     (`rust/lance-table-runtime/src/optimize/planning.rs:365,1058`), so a full-size fragment with a few
      deleted rows is skipped - set the threshold to `0.0` for an erasure pass.
   2. **Clean up the old versions.** Rust and Java `CleanupPolicy.before_version` removes every
      version below the anchor regardless of age - the filters AND only when set
-     (`rust/lance/src/dataset/cleanup.rs:2600-2609`). Python's `cleanup_old_versions` has no
-     anchor argument: `retain_versions=N` resolves to one internally (`cleanup.rs:2666-2685`), and
+     (`rust/lance/src/dataset/cleanup/policy.rs:28-41`). Python's `cleanup_old_versions` has no
+     anchor argument: `retain_versions=N` resolves to one internally (`cleanup/policy.rs:93-130`), and
      `versions=[...]` names exact versions. On `v15.0.0-beta.9`+ Python can also
      `expire_versions(before_version=N)` first and then run cleanup to reclaim the files (Part A,
-     v14-v15). The 7-day unverified floor above still applies. Then check the returned
+     v14-v15). The unverified floor above still applies. Then check the returned
      `failed_deletes` (below): on v13+ a cleanup that could not delete everything still returns
      success.
   3. **Rebuild the indexes.** Deletes do not conflict with `CreateIndex` - "it is ok for an index
-     to refer to deleted rows" (`references/docs/format/table/transaction.md:176`) - so an index
+     to refer to deleted rows" (`references/docs/format/table/transaction.md:207`) - so an index
      built from pre-delete data can commit after the delete and keep the deleted values in its
      files. An index's `dataset_version` is the version its build *read*, not its commit version,
      which makes it the field to check.
   4. **Do not sweep system indexes.** `load_indices()` returns `__lance_frag_reuse` and
-     `__lance_mem_wal` alongside user indexes (`rust/lance/src/index.rs:2660`,
+     `__lance_mem_wal` alongside user indexes (`rust/lance/src/index/lifecycle.rs:2208`,
      `rust/lance-table/src/system_index.rs:22-24`), so "drop every index not on my list" must
      skip them.
 - **Measure maintenance on the real remote store.** A full FTS consolidation rebuild
@@ -735,97 +813,102 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
   round trips dominate. If a periodic rebuild can exceed your scheduler interval, rely on
   Lance OCC (conflicting commit -> retry) and keep rebuild cadence low rather than trying
   to serialize externally.
-- **`optimize_indices(append())` never collapses anything - and nothing else will either.**
-  `append()` sets `num_indices_to_merge: Some(0)` (`rust/lance-index/src/optimize.rs:79-80`) and
-  the merge path short-circuits on zero (`rust/lance/src/index/append.rs:408`). **No automatic
-  count- or size-based collapse threshold exists in the codebase**, so a pipeline that only ever
-  calls `append()` accumulates delta segments without bound until something else breaks - and
-  what breaks first depends on the index family, which makes the symptoms look unrelated. Note
-  the *default* `OptimizeOptions` is better behaved than `append()`: with `num_indices_to_merge`
-  unset it collapses the trailing segment on every call (`append.rs:400-403`), and
-  `retrain: true` merges everything into one. Pick an explicit ladder - collapse at a modest
+- **`optimize_indices(append())` never collapses anything - and the default does not bound vector
+  segments either.**
+  `append()` sets `num_indices_to_merge: Some(0)` (`rust/lance-index/src/optimize.rs:178-180`). **No
+  automatic count- or size-based collapse threshold exists in the codebase**, so a pipeline that only
+  ever calls `append()` accumulates delta segments without bound until something else breaks - and
+  what breaks first depends on the index family, which makes the symptoms look unrelated. The
+  *default* `OptimizeOptions` folds new rows into the trailing scalar or FTS segment, but for a vector
+  index it merges only when partitions need splitting or joining and otherwise appends a delta: four
+  10% appends with a default optimize after each left 5 vector segments and 1 BTree and 1 FTS segment
+  (run on 15.0.0 and 17.0.0b4, IVF_FLAT, IVF_PQ and IVF_RQ). `num_indices_to_merge=1` kept the vector
+  index at 1. `retrain: true` merges everything into one, vector indexes only. Pick an explicit
+  ladder - collapse at a modest
   segment count, full rebuild at a higher one - and treat those numbers as correctness floors
   rather than tuning preferences.
 - **`LANCE_MEM_POOL_SIZE` is the ceiling on large from-scratch scalar index builds, and its
   default depends on the version.** BTree/JSON training scans run with `use_spilling: true`
-  (`rust/lance/src/index/scalar.rs:179`, `rust/lance-index/src/scalar/btree.rs:2277`), which
+  (`rust/lance/src/index/scalar.rs:319`, `rust/lance-index/src/scalar/btree/merge.rs:214`), which
   wraps a DataFusion `FairSpillPool` sized from that variable
-  (`rust/lance-datafusion/src/exec.rs:379-395`), default
-  `DEFAULT_LANCE_MEM_POOL_SIZE_PER_PARTITION = 150 MiB` (`exec.rs:309`) times a partition count.
+  (`rust/lance-datafusion-exec/src/exec.rs:590-605`), default
+  `DEFAULT_LANCE_MEM_POOL_SIZE_PER_PARTITION = 150 MiB` (`exec.rs:443`) times a partition count.
   **Through v12 that count was `target_partition.unwrap_or(1)`, so with `target_partition` unset
   the pool was 150 MiB total, not per core**; from `v13.0.0-beta.5` (#9183) it is
-  `get_available_parallelism()` (`exec.rs:322-338`), and from `v13.0.0` (#9408) each spilling
+  `get_available_parallelism()` (`exec.rs:455-462`), and from `v13.0.0` (#9408) each spilling
   execution gets its own pool - so N concurrent builds can now hold N pools (Part A, v13-v14). A
   large sort that fragments into more spill files than its fair-share slice can merge fails with
   a DataFusion `Resources exhausted ... ExternalSorterMerge` error rather than spilling further.
   On v12 raise `LANCE_MEM_POOL_SIZE`; on v13+ check concurrency first. `LANCE_BYPASS_SPILLING`
-  (presence-only, `exec.rs:363-364`) disables the pool entirely.
+  (presence-only, `exec.rs:531-542`) disables the pool entirely.
 - **Auto-cleanup is opt-in and interval-gated - but `skip_auto_cleanup` is Rust-only.** The
   per-commit hook returns immediately unless the dataset config carries
   `lance.auto_cleanup.interval` (or, on v15, `lance.auto_cleanup.policy_interval` for retention
   rules) and the current version is a multiple of it
-  (`rust/lance/src/dataset/cleanup.rs:2843-2869`), and `auto_cleanup` defaults to `None`
-  (`rust/lance/src/dataset/write.rs:734`); the gate itself is an in-memory config read costing no
+  (`rust/lance/src/dataset/cleanup/policy.rs:189-196`), and `auto_cleanup` defaults to `None`
+  (`rust/lance-table-runtime/src/write/params.rs:202`); the gate itself is an in-memory config read costing no
   I/O. When it *does* fire it is expensive exactly as documented - it "lists and reads every
-  manifest in the dataset even when nothing is old enough to delete" (`write.rs:649-650`) - so
+  manifest in the dataset even when nothing is old enough to delete" (`write/params.rs:197-198`) - so
   choose the interval against version-accumulation rate, not write rate. Rust callers can also
-  set `skip_auto_cleanup: true` (`write.rs:660`, builder at `write/commit.rs:276`); **pylance
+  set `skip_auto_cleanup: true` (`write/params.rs:208`, builder at `write/commit.rs:297`); **pylance
   does not expose it** (only `auto_cleanup_options` /
   `enable_auto_cleanup` / `disable_auto_cleanup`), so from Python the lever is the interval or
-  disabling the feature.
+  disabling the feature. Skipping it on your own writes does not cover commits Lance makes itself:
+  `compact_files` on such a table still runs cleanup inline when the version is a multiple. **Interval
+  `0` means every commit, not off** (`policy.rs:210`; both run on 15.0.0, 16.0.0rc3 and 17.0.0b4).
 - **Cleanup runs outside the OCC protocol, which is *why* the 7-day floor exists.** Cleanup
   writes no manifest - it is a list-and-delete pass (per-file concurrent deletes since #9414,
-  `cleanup.rs:1603-1660`) - and the module doc states the bind directly: "It is also difficult to
+  bulk requests for large batches since `v15.0.0`, #10787; `cleanup/deletion.rs`) - and the module doc states the bind directly: "It is also difficult to
   distinguish between a data/tx/idx file which was leftover from an abandoned transaction and a
   data file which is part of an ongoing operation (both will look like unreferenced data files)"
-  (`cleanup.rs:23-25`). Hence `maybe_in_progress` holds anything newer than the threshold
-  (`:1487`). The operational rule that follows: **never run cleanup with
+  (`cleanup.rs:27-29`). Hence `maybe_in_progress` holds anything newer than the threshold
+  (`cleanup/deletion.rs:347`). The operational rule that follows: **never run cleanup with
   `delete_unverified=true` while writers are live** - that flag removes the only thing standing
   between a concurrent in-flight write and deletion of its data files.
 - **Since `v13.0.0` cleanup does not fail on delete errors - it counts them.** #9414 replaced the
   fail-fast `remove_stream` with per-file deletes: "One transient failure must not discard a sweep
   over millions of objects. The file stays, is not counted as removed, and the next run finds it
-  again by listing" (`rust/lance/src/dataset/cleanup.rs:1644-1646`). Only the first failure logs a
-  warning, the count lands in `RemovalStats.failed_deletes` (`:110-112`; Python `failed_deletes`,
-  `python/python/lance/lance/__init__.pyi:181`), and the call returns `Ok`. A caller that drops
+  again by listing" (`rust/lance/src/dataset/cleanup/deletion.rs:1185-1187`). Only the first failure logs a
+  warning, the count lands in `RemovalStats.failed_deletes` (`cleanup.rs:148-150`; Python `failed_deletes`,
+  `python/python/lance/lance/__init__.pyi:200`), and the call returns `Ok`. A caller that drops
   the returned stats now reports a partial cleanup as complete; an independent review caught this
   on a v12 -> v13 upgrade. Do not turn `failed_deletes > 0` into a hard error on routine
   maintenance, which reverses the design and fails a sync on one transient DELETE. Do check it
   where completeness is the contract: an erasure or byte-purge path must retry until it is 0.
 - **Never tune the AIMD limiter to fix "throttling" - issue fewer requests.** Lance wraps every
-  cloud store in an AIMD limiter (Part A), and its classifier treats any `Generic`
-  object-store error whose message carries the retry-exhaustion suffix as a throttle:
-  `lowercase.contains("retries, max_retries")`
-  (`rust/lance-io/src/object_store/throttle.rs:75-80`). Transport timeouts that exhausted their
+  cloud store in an AIMD limiter (Part A), and through `v15.0.0` its classifier treats any `Generic`
+  object-store error whose message carries the retry-exhaustion suffix (`retries, max_retries`) as a
+  throttle. Transport timeouts and 500s that exhausted their
   retries therefore log as "Throttle error detected" and shrink the rate, which once seeded a
-  wrong "the ceiling is too low" theory. On remote stores the measured causes were always request
+  wrong "the ceiling is too low" theory. v16 (#12499) drops that match: "Retry metadata ... is not a
+  throttle signal" (`rust/lance-io/src/object_store/throttle.rs:69-74`), so there the log line means a
+  real 429/503. On remote stores the measured causes were always request
   volume - version-listing storms, full-column rescans, per-batch commits - and the fix was fewer
   requests, never widening `LANCE_AIMD_*`.
-- **Object Lock / WORM retention must be off on the bucket.** Cleanup issues real per-object
-  deletes (`store.delete(&location)`, `rust/lance-io/src/object_store.rs:964`) covering
-  unreferenced data files, old manifests, and transaction files; index builds also delete temp
-  objects (`rust/lance/src/index/vector/ivf.rs:2489`, `ivf/io.rs:501,520`). WORM retention blocks
+- **Object Lock / WORM retention must be off on the bucket.** Cleanup issues real
+  deletes (single and, since `v15.0.0`, bulk; `rust/lance-io/src/object_store.rs:2744,2768`) covering
+  unreferenced data files, old manifests, and transaction files. WORM retention blocks
   those deletes outright, so maintenance fails and the store grows without bound. (Compaction
   itself issues no deletes - it only writes new fragments and lets cleanup reclaim the old ones -
   so the failure surfaces at cleanup time, not at compaction time.)
 - **Turning off stable row IDs is not the whole story on remap cost - and turning them on no
   longer avoids it.** The eager-remap gate is now `!defer_index_remap && has_address_style &&
-  (!uses_stable_row_ids || has_eager_remappable_index(dataset))`
-  (`rust/lance/src/dataset/optimize/commit.rs:180-182`), and row-address capture is skipped
-  entirely when nothing will consume it (`optimize/execution.rs:536-552`). So a
+  (!uses_stable_row_ids || needs_row_addrs(..))`
+  (`rust/lance-table-runtime/src/optimize/commit.rs:420-422`), and row-address capture is skipped
+  entirely when nothing will consume it (`optimize/execution.rs:538-539`). So a
   non-stable-row-id dataset with **no** address-style index pays no remap cost at all - the
   "every compaction rewrites every index entry" rule only bites when such an index exists.
 
   Stable row ids stopped being a remap exemption when scalar indexes moved to the row-address
-  domain: BTree in #9481 (`v14.0.0-beta.16`, so in `v14.0.0`), Bitmap and LabelList in #9814
-  (`v15.0.0-beta.2`), which "now store physical row addresses (`_rowaddr`) in their postings
-  instead of row ids" when the table uses stable row ids. `supports_eager_remap` recognizes
-  exactly those three (`rust/lance-table/src/format/index.rs:274-280`), so a compaction there
-  materializes an old-to-new move for every rewritten row and remaps the index. Older row-id-domain
-  segments still load and are never merged with address-domain data. ZoneMap, BloomFilter and
-  FM-Index are address-domain too (`results_are_row_addresses() == true`,
-  `rust/lance-index/src/scalar/zonemap.rs:1161`, `bloomfilter.rs:548`, `fmindex.rs:1670`), but
-  cannot remap (`can_remap() == false`). Their rewritten fragments are *dropped* from coverage
+  domain: BTree in #9481 (`v14.0.0`), Bitmap and LabelList in #9814, NGram, RTree and MinHash LSH in
+  #9858 (all `v15.0.0`). Indexes built on such a version store physical row addresses in their
+  postings, so a compaction materializes an old-to-new move for every rewritten row and remaps the
+  index (`supports_eager_remap`, `rust/lance-table/src/format/index.rs:523`; the list there also has
+  RTree, FM-Index and FTS from v16). Older row-id-domain
+  segments still load and are never merged with address-domain data. ZoneMap and BloomFilter
+  are address-domain too, but
+  cannot remap (`can_remap() == false`, `rust/lance-index/src/scalar/zonemap.rs:1363`; FM-Index and RTree
+  too through `v15.0.0`). Their rewritten fragments are *dropped* from coverage
   rather than remapped, unless a deferred remap through a fragment reuse index lets the bitmap be
   recalculated (#9514; correctness side and build caveats in `indexes.md` section 11.5). Before v11 the bitmap was instead advanced onto the new fragment ids, leaving
   zones pointing at dead ones. If your datasets predate v11 and carry any of those three, probe
@@ -833,9 +916,8 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
   mismatches - upgrading does not repair existing damage.
 - **Replace the compaction planner rather than post-filtering its output.** `CompactionPlanner`
   is a public trait and `compact_files_with_planner` accepts any implementation
-  (`rust/lance/src/dataset/optimize.rs:780,1039`). The load-bearing detail is that an empty plan
-  short-circuits before any commit - `if compaction_plan.tasks().is_empty() { return
-  Ok(CompactionMetrics::default()); }` - so a veto-style planner produces **zero churn and zero
+  (`rust/lance/src/dataset/optimize/planner.rs:142`, `rust/lance/src/dataset/optimize.rs:151`). The load-bearing detail is that an empty plan
+  short-circuits before any commit (`rust/lance-table-runtime/src/optimize.rs:202`), so a veto-style planner produces **zero churn and zero
   new versions**, which post-filtering cannot promise. Byte-aware policy needs no extra I/O
   either: `DataFile.file_size_bytes` is already carried in the manifest as `CachedFileSize`.
   Measured on a heavy-row table, deriving `target_rows_per_fragment` from bytes instead of the
@@ -846,32 +928,37 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
   remain one output instead of producing a target-sized fragment plus a stranded tail"
   (`optimize.rs:2642-2650` at `v14.0.0-beta.14`) - so one output can hold up to ~2x target.
   Field-verified across 11.0.0 -> 12.0.0 by source diff plus an A/B on a real-data copy.
-- **Compaction bins split at index-coverage boundaries, and that will not be relaxed.** The
-  planner "cannot mix 'indexed' and 'non-indexed' fragments"
-  (`rust/lance/src/dataset/optimize.rs:959`); the split is load-bearing for correctness, because
+- **Compaction bins split at index-coverage boundaries, and that is load-bearing.** The
+  planner cuts each run wherever adjacent fragments differ in the user index segments covering them
+  (`rust/lance-table-runtime/src/optimize/planning.rs:1462`; `references/docs/guide/compaction.md`,
+  "Index coverage boundaries"), because
   a rewrite group straddling an index bitmap creates Rewrite-vs-CreateIndex conflicts (PR
-  #6610), and a commit that mixes them fails later at `load_indices` with "split of indexed and
-  non-indexed". The consequence to design around: freshly compacted fragments land outside every
-  per-index `fragment_bitmap`, so `unindexed_fragments()` keeps reporting them and a naive
-  "compact until clean" loop never terminates. Compaction is an **operator-cadence** verb -
+  #6610), and a commit that mixes them fails with "split of indexed and non-indexed data". The
+  consequence to design around: fragments whose index cannot follow the rewrite (ZoneMap,
+  BloomFilter, and through v15 also FM-Index and RTree)
+  come back as unindexed, so a loop that compacts and re-indexes until both are clean can chase itself.
+  Compaction is an **operator-cadence** verb -
   running it at write cadence is the impedance mismatch.
-- **Compaction non-convergence is confined to the reencode path.** Size candidacy is purely
-  `physical_rows < target_rows_per_fragment` (`rust/lance/src/dataset/optimize.rs:935`; the other
-  triggers are the deletion threshold and lineage-pinned files) - there is no byte term anywhere, including bin splitting, and the in-tree `CompactionOptions` doc
-  admits it ("This does not affect which frgamnets need compaction", typo upstream). The
+- **Compaction non-convergence was confined to the reencode path, and is fixed in `v15.0.0`.**
+  Through `v14.0.3` size candidacy is purely `physical_rows < target_rows_per_fragment`, with no byte
+  term. The
   reencode writer flushes on whichever of the row target or byte cap fires first, so a
   byte-capped task can emit fragments that are *still* under the row target and stay candidates
-  forever - one measured incident churned 31 rounds x 980 MiB of net-zero rewrites. Binary copy
-  cannot loop: it ignores `max_bytes_per_file` entirely and flushes on the row target at whole-
-  file granularity. Two caveats before you reach for it: `compaction_mode` defaults to
+  forever - one measured incident churned 31 rounds x 980 MiB of net-zero rewrites. #10681 skips a
+  file already at 95% of `max_bytes_per_file` (`min_bytes_per_file`,
+  `rust/lance-table-runtime/src/optimize/planning.rs:1061-1077`; six ~10 MB files at a 10 MB cap were
+  left alone on 15.0.0 and 17.0.0b4). It needs a known single main file size: a fragment with
+  deletions, several data files or an unset size stays a candidate. A workaround for this loop is
+  unnecessary on v15+. Binary copy never looped:
+  it ignores `max_bytes_per_file` entirely and flushes on the row target at whole-file granularity. Two caveats before you reach for it: `compaction_mode` defaults to
   `Reencode`, so this divergence only appears after explicitly opting into
   `TryBinaryCopy`/`ForceBinaryCopy`; and a **single blob column disqualifies binary copy for the
   whole dataset**. `max_bytes_per_file` is also effectively inert when unset - the writer
-  default is 90 GB.
+  default is 90 GiB.
 - **Binary-copy compaction of small appends preserves tiny pages; use `Reencode` on append-heavy
   tables.** Binary copy concatenates source pages instead of re-encoding them, so a table built
   from many small appends keeps about one page per append per column, while a re-encode buffers
-  `cache_bytes_per_column` (8 MiB default, `rust/lance-encoding/src/encoder.rs:280`) per column
+  `cache_bytes_per_column` (8 MiB default, `rust/lance-encoding/src/encoder.rs:293`) per column
   before cutting a page. The debt is invisible until a reader pays per page. Measured on Lance
   12.0.0 against S3-compatible storage, on an append-heavy table compacted with `TryBinaryCopy`
   across v7-v11: a take paid roughly one metadata GET per page, so a single-row lookup cost
@@ -888,7 +975,7 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
   column has >= 16 pages.
 - **`file_size_bytes` backfill is cheap on Lance-written stores.** `migrate_manifest` runs at
   every commit and issues one `ObjectStore::size` (HEAD) per data file whose size is unknown
-  (`rust/lance/src/io/commit.rs:839`), in parallel. Lance's own writers set the field at write
+  (`rust/lance-table-runtime/src/commit/migration.rs:48`), in parallel. Lance's own writers set the field at write
   time, so on a Lance-written store the cost is zero; it only bites data files adopted from
   elsewhere. The larger hidden cost in the same area is that **one** fragment missing
   `physical_rows` forces `migrate_fragments` across all fragments.
@@ -897,9 +984,9 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
 
 - **Freshness is poll-only, and polling is cheaper than it looks.** There is **no `subscribe`,
   `watch`, or version-notification API anywhere in the workspace** (re-checked at
-  `v15.0.0-beta.10`) - a reader that must see new commits polls, full stop. The good news is the
+  `v17.0.0-beta.4`) - a reader that must see new commits polls, full stop. The good news is the
   cost model (read at `v14.0.0-beta.14`): `Dataset::checkout_latest()`
-  (`rust/lance/src/dataset.rs:602` at `v15.0.0-beta.10`) on an **unchanged** version costs
+  (`rust/lance/src/dataset.rs:645`) on an **unchanged** version costs
   a single list/head and does **not** re-read the manifest body, so a ~100 ms poll interval is
   affordable even remotely; you only pay manifest decode when the version actually moved. Budget
   for the changed case, not the steady state. The only alternatives are in-process
@@ -909,18 +996,17 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
 - **A latent timezone smell in scalar-index coercion - worth knowing, not currently a bug.**
   `safe_coerce_scalar`'s same-unit arm is
   `DataType::Timestamp(TimeUnit::Microsecond, _) => Some(value.clone())`
-  (`rust/lance-datafusion/src/expr.rs:437`, unchanged at `v14.0.0-beta.14`): when the literal's
+  (`rust/lance-datafusion-exec/src/expr.rs:445`, unchanged at `v17.0.0-beta.4`): when the literal's
   time unit already matches the column's, it returns the literal **unchanged, discarding the
   target timezone**. The other-unit branches clone the timezone correctly. At the pinned
-  `datafusion-common` 54.x this is harmless - `ScalarValue::partial_cmp` for two same-unit
-  timestamps ignores the timezone entirely, so ZoneMap range pruning compares values correctly.
-  It is worth tracking because there are **no timezone tests anywhere under
-  `rust/lance-index/src/scalar/`**, and the arm has been untouched since 2024: a DataFusion that
-  makes `partial_cmp` timezone-aware turns this into silently-pruned zones.
+  `datafusion-common` 55.x this is harmless: tz-aware `>=` and `<` predicates over a `us` column in
+  UTC and America/New_York returned the full-scan counts through both ZONEMAP and BTREE (run on 15.0.0
+  and 17.0.0b4). A DataFusion that makes `ScalarValue::partial_cmp` timezone-aware would turn this
+  into silently-pruned zones.
 
-  **Field report, older pin, not re-verified at v12:** this has been observed firing as a real
-  bug rather than a latent one - `ScalarValue::partial_cmp` across mismatched timezones returns
-  `None`, so `>=`/`<=` are all false, every zone is pruned, and a tz-aware
+  **Field report, older pin, does not reproduce on 15.0.0 or 17.0.0b4:** this has been observed firing as a real
+  bug rather than a latent one - `ScalarValue::partial_cmp` across mismatched timezones returned
+  `None`, so `>=`/`<=` were all false, every zone was pruned, and a tz-aware
   `Timestamp(us, "UTC")` column returns 0 rows in *both* directions. It is unescapable from the
   caller: a naive literal, an explicit `+00:00`, `cast(...)`, and
   `arrow_cast(..., 'Timestamp(us,"UTC")')` all return 0, because DataFusion normalizes the
@@ -981,29 +1067,25 @@ analogue on object storage. Mechanism, verified at `v11.0.0-beta.2`:
 - **Tune a slow vector query before rebuilding the index.** `nprobes` (IVF partitions searched)
   and `refine_factor` (candidates re-ranked against full-precision vectors) are query-time
   parameters that trade latency for recall with no reindex
-  (`docs/src/quickstart/vector-search.md:208-210`). Sweep those first; a rebuild with different
+  (`docs/src/quickstart/vector-search.md:107-109`). Sweep those first; a rebuild with different
   build-time parameters is the expensive last resort. Related trap: `approx_mode="fast"` does
-  not reliably mean ACORN ran - it is skipped when the prefilter mask passes all rows or leaves
-  under 10%, so a null result from that flag may mean the path was never entered.
+  not reliably mean ACORN ran - it is skipped when the prefilter mask passes all rows, leaves
+  under 10% (through `v15.0.0`), or from v16 (#11612) when scoring the surviving rows is estimated
+  cheaper than the graph walk. A null result from that flag may mean the path was never entered.
 - **Scalar-index pushdown does not wait for scale.** The planner emits a `ScalarIndexQuery`
   whenever the index exists, with no row-count or selectivity heuristic anywhere in the
   expression module - the plan for four rows and for two thousand is identical. Useful in both
   directions: a small table does benefit from a scalar index, and an unwanted index scan will
   not "optimize itself away" on small data.
-- **`Dataset::versions()` is O(history) remote reads, not a metadata lookup.** It lists
-  manifests and then **reads every one** to recover its timestamp
-  (`rust/lance/src/dataset.rs:2653-2670`, which carries an upstream
-  `// TODO: this API should support pagination`). On a dataset with hundreds of versions over
-  remote storage this is a fetch storm - it shows up in access logs as reads of historical
-  manifest versions in descending order. Use `version()` / the current manifest for "what
+- **`Dataset::versions()` is not a metadata lookup.** It shows up in access logs as reads of
+  historical manifests (Write path, above). Use `version()` / the current manifest for "what
   version am I on"; reserve `versions()` for genuine history browsing, and never put it on a
   hot path or a health check.
-- **A bitmap index turns prefix `LIKE` into an error, not a scan fallback.** With a BITMAP
-  index on the column, `col LIKE 'prefix%'` fails with "LIKE prefix queries are not supported
-  for bitmap indexes" (`rust/lance-index/src/scalar/bitmap.rs:823`) rather than degrading to a
-  flat scan. Index choice can therefore *remove* a query shape that worked before the index
-  existed - if you need both set membership and prefix matching on one column, a bitmap index
-  alone is the wrong choice.
+- **A bitmap index does not serve prefix `LIKE`; it falls back to a scan.** `col LIKE 'prefix%'` with
+  only a BITMAP index works but scans the column: the planner is built `without_like_prefix`
+  (`rust/lance-index/src/scalar/bitmap.rs:3573-3577`, #7351; run on 15.0.0 and 17.0.0b4). Older pins
+  failed with "LIKE prefix queries are not supported for bitmap indexes". If you need both set
+  membership and prefix matching on one column, a bitmap index alone is the wrong choice.
 - **FTS prewarm is all-or-nothing on RAM by default, and the decoded index dies with the
   process.** `prewarm_index` on an inverted index makes the whole posting set resident; one
   deployment warmed FTS with a single synthetic query instead, because full prewarm had blown its
@@ -1045,10 +1127,17 @@ not in release notes:
 - **Stable-row-id datasets: `COUNT(*)` cannot use count pushdown before v9** (fixed
   upstream in PR #7360) - every count is a full scan plus a WARN. Don't count on the hot
   path; silence the warning with a scoped log directive, not a blanket mute.
-- **v8 -> v9 renamed the FM-Index proto message** (PR #7397), making existing FM indexes
-  unreadable after a bump. Treat any Lance major bump as an index-lifecycle event:
+- **`v8.0.0-rc.2` renamed the FM-Index proto message** (PR #7397), making FM indexes built by earlier v8
+  pre-releases unreadable. Treat any Lance major bump as an index-lifecycle event:
   re-validate fold, merge, compaction, and count behavior end-to-end on the exact pinned
   version rather than trusting API presence.
+- **13 -> 14 on stable-row-ID tables: one slow fold, then slow old readers.** The first index fold
+  with unindexed rows rebuilds each legacy BTree from a full scan, once (measured on an S3-compatible
+  store with about 9.4M indexed rows: 36 s on a 16-core desktop, 71-78 s on a laptop, 0.4-0.8 GB peak). A v13 reader stays correct but
+  scans: full-text search with row hydration went 4.4 -> 40.8 s, lookup by id got 4.3x slower. Upgrade
+  readers in the same sitting. In return v14 full-text queries read 64% fewer bytes at p50 (1.04 -> 0.37
+  MB) with more requests (20 -> 28), and compaction, which now remaps those BTrees, took about 50%
+  longer while total maintenance time stayed within noise.
 - **A Lance major bump does not imply a redesign - or a small blast radius.** The major is
   bumped automatically by `ci/publish_beta.sh` on any `breaking-change`-labeled PR, so v9 -> v10
   is the *same dev line* renamed. Read the labeled PRs, not the version delta: v10's four are
@@ -1066,34 +1155,32 @@ not in release notes:
   treated that error as "absent" could previously overwrite a live table on a 503, and now sees
   `Throttling` / `ServiceUnavailable` / `Internal` instead.
 - **crates.io carries finals and patches only, and a git tag is not a crate.** The newest
-  published crate is `lance 14.0.2` (2026-10-29), after `14.0.1` (2026-10-28) and `13.0.0`
-  (2026-10-07). The `v14.0.0` git tag never reached crates.io, so the Rust floor of the v14 line
-  is `14.0.1`. Every beta and rc (`v14.0.3-rc.1` included) exists as a git tag with no crate.
+  published crate is `lance 15.0.0` (2026-11-30), after `14.0.3` (2026-11-15). The `v14.0.0` git tag
+  never reached crates.io, so the Rust floor of the v14 line
+  is `14.0.1`. Every beta and rc (`v16.0.0-rc.3` included) exists as a git tag with no crate.
   Pinning one means a git dependency, which also means no crates.io yank signal if it turns out
   bad.
-- **Do not assume a given major shipped a final.** The auto-bump has now fired on **eight
+- **Do not assume a given major shipped a final.** The auto-bump has now fired on **ten
   consecutive dev lines**, and *none* of `v7.2.0`, `v8.1.0`, `v9.1.0`, `v10.1.0`, `v11.1.0`,
-  `v12.1.0`, `v13.1.0` or `v14.1.0` was ever released. The 12.1 line got a `chore: bump main to
-  12.1.0-beta.0` commit and was re-rooted to 13 four commits later without ever being tagged; 13.1
-  reached `v13.1.0-beta.2` (2026-10-02) before re-rooting to 14; 14.1 got only a
-  `release-root/14.1.0-beta.N` tag before re-rooting to 15. `v12.0.0`, `v13.0.0` and `v14.0.0`
-  **did** ship finals (2026-09-17, 2026-10-07, 2026-10-26). Finals are cut on stabilization
+  `v12.1.0`, `v13.1.0`, `v14.1.0`, `v15.1.0` or `v16.1.0` was ever released; some got
+  betas, some only a `release-root/X.Y.0-beta.N` tag. `v12.0.0` through `v15.0.0`
+  **did** ship finals (2026-09-17, 2026-10-07, 2026-10-26, 2026-11-30). Finals are cut on stabilization
   branches, so "not an ancestor of `main`" is normal and not a sign the release is unofficial.
   "Upgrade to the latest major" is still not a valid plan without checking which majors actually
-  have finals - as of `v15.0.0-beta.10` that is `v14.x` and below.
+  have finals - as of `v17.0.0-beta.4` that is `v15.x` and below (v16 is at `v16.0.0-rc.3`).
 - **The `stable` -> 2.2 default broke default-param writers on v12 and silently moved
   benchmarks.** On 12.0.0, a dataset writer resolving the default format rejects any legacy
   blob-marked column: "Legacy blob columns (field metadata key ...) are not supported for file
   version >= 2.2" (`rust/lance/src/dataset/write.rs:1825` at `v12.0.0`). `v13.0.0` (#9459) makes
   dataset writers convert that input instead - "With `data_storage_version >= 2.2`, dataset
-  writers convert this input to Blob v2" (`references/docs/guide/blob.md:494`) - and only
-  lower-level file writers still reject it (`:554-556`). Separately, any bench or test built on
+  writers convert this input to Blob v2" (`references/docs/guide/blob.md:836`) - and only
+  lower-level file writers still reject it (`:896-897`). Separately, any bench or test built on
   `WriteParams::default()` changed file format at the 2.2 switch with no diff of its own, so
   numbers taken across that boundary compare two formats, not one change. Pin
   `data_storage_version` in anything you benchmark.
 - **v12 row-id readahead raises transient heap on stable-row-id scans - a plateau, not a leak.**
   #8747 added a per-stream readahead, `ROW_ID_READ_AHEAD_ROWS = 64 * 1024`
-  (`rust/lance-table/src/utils/stream.rs:390`, unchanged at `v15.0.0-beta.10`), gated on stable
+  (`rust/lance-table/src/utils/stream.rs:856`, unchanged at `v17.0.0-beta.4`), gated on stable
   row ids. Five idle-host reruns on 12.0.0 measured **+11% to +23%** peak heap per query against
   11.0.0, small in absolute terms (~16.6 -> 20.4 MiB). The field analysis attributes it to each
   row-id decode rounding up to a 512 KiB chunk that zero-copy Arrow slices keep alive, multiplied
@@ -1127,17 +1214,15 @@ not in release notes:
 - **v11 shrinks reported cache sizes** (PR #8159) without shrinking the cache - shared
   `Arc`/Arrow allocations are no longer double-counted per entry. An alert keyed on
   `LanceCache::deep_size_of()` will look like a sudden drop in cache utilization.
-- **`lance.json` columns and `compact_files` still take a logical/physical roundtrip.**
-  `prepare_reader` in `optimize.rs` uses `scanner.try_into_stream()`
-  (`rust/lance/src/dataset/optimize.rs:1376`), whose `DatasetRecordBatchStream` applies
-  `to_logical_stream` - converting `lance.json` LargeBinary to `arrow.json` Utf8
-  (`rust/lance/src/dataset/scanner.rs:6386`) - and the write side converts back with
-  `to_physical_stream` (`rust/lance/src/dataset/write.rs:1292`). The identical asymmetry was
-  fixed for `update.rs` (PR #6741, which now uses the raw physical stream at
-  `write/update.rs:291`) but **never applied to `optimize.rs`**, and no test combines a JSON
-  field with compaction. It is benign only because the JSONB roundtrip is idempotent when the
-  stored bytes are genuinely JSONB. The durable rule: **never write plain UTF-8 JSON text into a
-  column tagged `lance.json`** - encode JSONB, and let Lance own the representation.
+- **`lance.json` columns took a logical/physical roundtrip in `compact_files` until `v15.0.0`.**
+  Through v14 (and up to `v15.0.0-beta.10`) compaction scanned JSON columns to `arrow.json` text and
+  re-encoded them on write, benign only while the stored bytes were genuine JSONB. The compaction
+  pipeline moved to `lance-table-runtime` (#11458) and reads fragments directly
+  (`rust/lance-table-runtime/src/optimize/reader.rs:269`); on 15.0.0 and 17.0.0b4 the stored bytes came
+  out of `compact_files` unchanged, invalid JSONB included. The durable rule stands: **never write
+  plain UTF-8 JSON text into a
+  column tagged `lance.json`** - encode JSONB, and let Lance own the representation. Compaction will
+  not repair it.
 
 ## Benchmarking traps
 
@@ -1189,13 +1274,13 @@ Each of these produced a wrong conclusion that shipped or nearly shipped:
   conditional-put store, or against `s3+ddb://`.
 - **`memory://` sharing is session-scoped, and the scoping is not what the URI suggests.**
   `MemoryStoreProvider::new_store` mints "a fresh in-memory object store for each call"
-  (`rust/lance-io/src/object_store/providers/memory.rs:14,25`), but the registry caches by
+  (`rust/lance-io/src/object_store/providers/memory.rs:14`), but the registry caches by
   `(prefix, params)` with weak refs and the memory provider returns the **constant** prefix
-  `"memory"` (`memory.rs:56`) - so within one `Session` *all* `memory://` URIs collapse to one
+  `"memory"` (`memory.rs:83`) - so within one `Session` *all* `memory://` URIs collapse to one
   cache key and two opens return the same store, whatever path you wrote in the URI. Across
   sessions they share nothing, because `Session::default()` builds a new `ObjectStoreRegistry`
-  (`rust/lance/src/session.rs:326`), and `ObjectStore::memory()` bypasses the registry entirely
-  (`rust/lance-io/src/object_store.rs:583-586`). Both halves are test-isolation traps: distinct
+  (`rust/lance/src/session.rs:808-813`), and `ObjectStore::memory()` bypasses the registry entirely
+  (`rust/lance-io/src/object_store.rs:1548`). Both halves are test-isolation traps: distinct
   `memory://` paths in one session are *not* isolated from each other, and the same
   `memory://` path in two sessions is *not* shared. Use **`shared-memory://`** when you actually
   want a cross-session in-memory store - that scheme exists precisely because "`memory://` mints

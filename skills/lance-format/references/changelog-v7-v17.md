@@ -1,14 +1,14 @@
-# Lance changelog - v7 -> v15 (section 14)
+# Lance changelog - v7 -> v17 (section 14)
 
-Part of the Lance v15 reference (`lance-format/lance@v15.0.0-beta.10`; stable pin `v14.0.2`).
+Part of the Lance v17 reference (`lance-format/lance@v17.0.0-beta.4`; stable pin `v15.0.0`).
 Citations are `path:line` relative to the repo root; build a permalink as
-`https://github.com/lance-format/lance/blob/v15.0.0-beta.10/<path>`. Each delta section cites the
+`https://github.com/lance-format/lance/blob/v17.0.0-beta.4/<path>`. Each delta section cites the
 tag current when it was written; line numbers drift between tags - treat them as approximate. Cross-references written as "section N" use the original
 16-section numbering; `lance-reference.md` maps every number to its file.
 
-**Release-line shape.** The major is bumped by a bot, not a human: `ci/publish_beta.sh:65,87`
+**Release-line shape.** The major is bumped by a bot, not a human: `ci/publish_beta.sh:66,81`
 re-roots at `MAJOR+1` whenever any PR since the release root carries the GitHub
-`breaking-change` label (`ci/check_breaking_changes.py:31`). The marker is the **label**, not a
+`breaking-change` label (`ci/check_breaking_changes.py:33`). The marker is the **label**, not a
 conventional-commit `!` - of the 13 labeled PRs in the v11 window (#8024, #8025, #8026, #8027,
 #8028, #8051, #8095, #8159, #8172, #8188, #8206, #8347, #8360) only two carry `!` in the
 subject. It has now fired on two
@@ -33,7 +33,7 @@ its own `release/vX.Y` branch. `v5.0.0` still has no final despite `v5.0.0-rc.2`
 publishes **finals only** (`max_stable_version` = `10.0.0`; no 11.x, and the only pre-release
 among ~186 versions is the ancient `0.0.1-alpha0`); PyPI `pylance` is likewise at `10.0.0`. So
 any beta pin is a git dependency; beta artifacts publish to fury.io
-(`.github/workflows/publish-beta.yml:114`) under the renamed org,
+(`.github/workflows/publish-beta.yml:112`) under the renamed org,
 `https://pypi.fury.io/lance-format`.
 
 **Current state (2026-10-13), superseding the two paragraphs above:** the bot has now fired on
@@ -46,8 +46,13 @@ already been tagged), the stable pin is **`v13.0.0`** (2026-10-07; crates.io `la
 only as `v14.0.3-rc.1`. **`14.0.0` never reached crates.io** - its cargo publish failed on a
 git-patched `object_store` - so the Rust floor of the line is `14.0.1`, while PyPI and Maven do
 carry `14.0.0`. rc tags and patch finals are not new (rc tags date to `v1.0.0-rc.1`; `v8.0.1` and
-`v9.0.1` were patches); v14 is the first line since v9 to ship a patch final, and the first with two. The 14.1 dev line
+`v9.0.1` were patches); v14 is the first line since v9 to ship a patch final. The 14.1 dev line
 never got a tag before re-rooting to 15 - see the v15 section.
+
+**Current state (2026-12-24), superseding the paragraphs above:** the stable pin is **`v15.0.0`**
+(2026-11-30), v16 is at `v16.0.0-rc.3` and the tracked frontier is `v17.0.0-beta.4`. The bot has now fired
+on **ten consecutive minor lines**, 7.2 through 16.1; 15.1 (two betas) and 16.1 (one) were tagged and
+abandoned. `v14.0.3` is final. The last three sections cover these lines.
 
 ## Contents
 
@@ -74,13 +79,16 @@ never got a tag before re-rooting to 15 - see the v15 section.
 - [The v14 line (release-root/14.0.0-beta.N -> v14.0.0-beta.14)](#the-v14-line-release-root1400-betan---v1400-beta14)
 - [v14.0.0-beta.14 -> v14.0.0 final, and the v14.0.x patches](#v1400-beta14---v1400-final-and-the-v140x-patches)
 - [The v15 line (release-root/15.0.0-beta.N -> v15.0.0-beta.10)](#the-v15-line-release-root1500-betan---v1500-beta10)
+- [v15.0.0-beta.10 -> v15.0.0 final](#v1500-beta10---v1500-final)
+- [The v16 line (release-root/16.0.0-beta.N -> v16.0.0-rc.3)](#the-v16-line-release-root1600-betan---v1600-rc3)
+- [The v17 line (release-root/17.0.0-beta.N -> v17.0.0-beta.4)](#the-v17-line-release-root1700-betan---v1700-beta4)
 
 Other files: `format-file.md` (1-4), `format-table.md` (5-10), `indexes.md` (11-12),
 `ops.md` (13, 15, 16).
 
 ---
 
-## 14. What changed (v7 -> v15)
+## 14. What changed (v7 -> v17)
 
 The v7 tag line ran `v7.0.0-beta.1` through `v7.0.0-beta.17`, then `v7.0.0-rc.1` and
 `v7.0.0`. The v7.1 line opened at `v7.1.0-beta.1`, continued through `v7.1.0-beta.4` and
@@ -336,7 +344,8 @@ triggering it. **Three breaking changes:**
   `protos/index.proto:251` `FMIndexDetails {}` (was `FMIndexIndexDetails`); Rust type
   `pb::FmIndexDetails`; the `get_plugin_name_from_details_name` `fmindex`->`fm` special-case
   was deleted. Author's note: "This change would be a breaking change to any existing FM
-  indexes!" - existing FM indexes become unreadable. See section 11.2.
+  indexes!" - also in `v8.0.0-rc.2`, so only FM indexes from earlier v8 pre-releases become
+  unreadable. See section 11.2.
 - **Drop Python 3.9** (PR #7345) - `python/pyproject.toml` `requires-python = ">=3.10"`; the
   `Python :: 3.9` classifier removed; PyO3 abi3 floor raised `abi3-py39` -> `abi3-py310`;
   release wheels no longer built for 3.9. See section 2.
@@ -918,7 +927,7 @@ never carried. 44 commits.
 
 **Fixes needing action beyond upgrading:**
 
-- **#8834 - rebuild affected HNSW indexes.** "An insert landing mid-write can append itself to a
+- **#8834 (first shipped in `v12.0.0`) - rebuild affected HNSW indexes.** "An insert landing mid-write can append itself to a
   node the writer already emitted, so the written index holds edges to ids it does not contain.
   Nothing catches it at write time." The reader now self-heals - `load` drops ids naming no node,
   no rewrite required - but the dropped edges are permanently lost recall until a rebuild. A bad
@@ -926,7 +935,7 @@ never carried. 44 commits.
   The same PR covers a MemWAL case where "the generation's index then covered fewer rows than its
   own SSTable, and SSTable vector search is index-only - no brute-force scan - so those rows
   stopped answering once the frozen memtable retired."
-- **#8101 - de-duplicate by hand.** With a **nullable primary key**, "a row holding a null in its
+- **#8101 (first shipped in `v12.0.0`) - de-duplicate by hand.** With a **nullable primary key**, "a row holding a null in its
   key never matches its own earlier copy, so `merge_insert` inserts a second row rather than
   overwriting, and every repeat write adds another", and MemWAL compaction folds flushed data in
   by matching on the key, duplicating silently. The fix only blocks future manifests - it goes in
@@ -2036,7 +2045,8 @@ Python `>=3.10`, abi3-py310 wheels.
 details in section 7):
 
 - **Bit 16 `FLAG_ZONE_WRITE_SEEDS`** - supported from beta.1 (#10102; `mark_supported(..., true)`,
-  `:488`), paired and sticky. **Default-option ZoneMaps set it**: `use_seeds: None` auto-enables
+  `:488`), paired and sticky. **Default-option ZoneMaps set it** (beta.1 to beta.32 only; #11433 made it
+  opt-in in the final): `use_seeds: None` auto-enables
   seeds for string, binary, decimal, FixedSizeBinary wider than 8 bytes and nested columns
   (`rust/lance-index/src/scalar/zonemap.rs:2058-2073`), and every `v14.x` release masks the bit -
   so one default ZoneMap index on such a column, built by a v15 writer, makes the table
@@ -2208,3 +2218,623 @@ Apple silicon.
 (#10346), recall-target calibration by metric and k (#10695), Python SQL parameter binding (#10439),
 caller-supplied HTTP connector for native cloud stores (#10471, `breaking-change`), Java bounded
 vector consolidation (#10755, `!`), and the branch fixes #10735-#10737.
+
+### v15.0.0-beta.10 -> v15.0.0 final
+
+**454 commits** to `v15.0.0` (2026-11-30, the stable pin: GitHub `Latest`, crates.io `lance 15.0.0`, PyPI
+`pylance 15.0.0`). The final is `main` at `cb8c25692` (#11420) plus two release commits, `rc.1`
+(2026-11-25) and the release, with no backport. 36 `breaking-change`, 8 `format-change` and 19
+`critical-fix` PRs. `v14.0.3` went final in between (2026-11-15) with nothing beyond its `rc.1`.
+
+**File format, encodings, crates**
+
+- **2.3 files written by `v15.0.0` are a dead end**: the 2.3 grammar changed again in v16 (below).
+  `v15.0.0` writes the same 2.3 schema as `v15.0.0-beta.10`.
+- **Breaking:** `lance-arrow-scalar` and `lance-arrow-stats` merged into `lance-arrow` as
+  `lance_arrow::scalar` and `lance_arrow::stats`; the binary scalar codec is gone (#11294). Their
+  last crates.io release is `58.0.0`.
+- New crates: `lance-table-runtime`, a DataFusion-free table open/read/write/commit layer that
+  `lance` delegates to (#11437-#11455), and `lance-protos`, the packaged `.proto` files (#11137).
+- `numpy` is an optional extra of `pylance`, no longer a required dependency (#11084).
+- Pcodec works for f16/f32/f64 and fixed-size lists of them on 2.3 (#10618); the beta.9 decoder only
+  returned `NotSupported`.
+- **Critical fix, read-side (#10669):** full-zip pages from writers before 13.0.0 that padded each
+  value with a zero control byte failed on variable-width columns and returned shifted values on
+  fixed-width ones. Upgrading the reader is enough.
+- Damaged ALP pages return `CorruptFile` instead of panicking (#10691, `critical-fix`).
+- `DataReplacement` files whose column types differ from the dataset are rejected instead of
+  accepted (#11031).
+- Blob v2 inside a `Map` or `FixedSizeList` is rejected at write with a clear `NotSupported`
+  (#10612). `lance.read_blob_files` / `read_blob_file_ranges` read through `BlobFile` handles you
+  already hold (#10171).
+- Rust writers accept canonical `arrow.parquet.variant` arrays with nested view children (#10739).
+  Empty variable packed structs no longer panic on read (#10830).
+- `jieba-rs` is pinned to `=0.10.3` because newer releases segment text differently.
+
+**Tables, schema, blobs, cleanup**
+
+- **Zone write seeds no longer lock out v14 by default (#11433, `beta.33`).** `beta.1` through
+  `beta.32` set sticky reader/writer bit 16 from a default-option ZoneMap on string, binary, decimal
+  or nested columns (#10102). The final keeps version 0 seeds and sets the bit only when a commit
+  writes `lance.zone_write_seeds.version = "1"`. Tables those betas already flagged stay flagged.
+- `FLAG_UNKNOWN` is `1 << 23` in the final. New since `beta.10`: bit 20 local fragment aliases
+  (reserved, #10780), bit 21 explicit deletion paths (#10914), bit 22 composite B-tree keys
+  (reserved, #10358). Bit 13 independent covering fields is now supported (#10662).
+- `DeletionFile.path` (field 5): a deletion file location that does not embed the fragment id, so a
+  fragment can be renumbered at commit (#10914). Sets bit 21; the writer bit is sticky.
+- Writes and checkouts through a handle to a deleted branch now fail instead of landing in an
+  unlisted `tree/<branch>` directory (#10736, `critical-fix`, `breaking-change`). Java reports a
+  missing branch as `RuntimeException`, not `IOException`.
+- `create_branch` refuses a name whose directory still holds old manifests; clear it with
+  `force_delete_branch` (#10737, `critical-fix`).
+- Cleanup keeps the files of detached versions, which now never expire (#10611, `critical-fix`).
+- `shallow_clone` honors the target store, so cross-store clones work; reopening one needs explicit
+  source store parameters (#10942, `critical-fix`).
+- Release builds refuse to commit data overlay files unless
+  `LANCE_ENABLE_UNSTABLE_DATA_OVERLAY_FILES` is set (#10560). Datasets already written that way open
+  again once it is set.
+- `alter_columns` rejects lossy casts (timestamp truncation, decimal rounding, float overflow) that
+  used to commit changed values (#11257), counts deleted rows when tightening nullability (#10557),
+  rejects a second alteration of a column after a cast in one call instead of panicking (#11013),
+  and keeps primary and clustering key markers on a cast (#10837).
+- An empty row-id range no longer selects or excludes row 0 in a prefilter (#11005, `critical-fix`).
+- Rust: `ManifestWriteConfig` is gone; use `lance_table::format::ManifestBuildConfig`, now with
+  private fields and `with_*` methods (#11391).
+- Spec text corrected: Arrow IPC deletion offsets are `UInt32`, and row-id bitmaps are
+  least-significant-bit first (#11438). No bytes changed.
+
+**Transactions, writes, MemWAL**
+
+- **Transaction V2 wire format** (#7954, #8644, #8645, #8646, breaking + format-change): new `oneof
+  operation` arm `CompositeOperation` (tag 116) and Rust variant `Operation::CompositeOperation`, so
+  17 wire ops and 18 enum variants; exhaustive matches need the arm. Nothing writes it by default:
+  `CommitBuilder::with_experimental_composite_operations(true)` is required per commit. Any version
+  still opens the table; pre-v14 fails only when it decodes the transaction. The proto split into
+  `protos/transaction/{transaction,actions,common}.proto`.
+- **Retry deadline no longer cancels a started commit** (#11379): `delete` / `update` /
+  `merge_insert` could report `TooMuchWriteContention` for a write that had landed, and retrying a
+  non-idempotent update applied it twice.
+- **Idempotent appends** (#11411): `CommitBuilder::with_append_idempotency_property`; a duplicate
+  returns the winning version instead of committing again.
+- `source_budget_mode=soft` lets compaction admit a first task larger than its `max_source_*` budget
+  instead of planning nothing; `hard` stays the default (#8651, breaking).
+- **Compaction skips byte-full files** (#10681, breaking): small-file selection excludes a fragment
+  whose data file is at least `min_bytes_per_file`, default 95% of `max_bytes_per_file`. Before,
+  output that hit the byte cap below the row target was recompacted forever.
+- **Column repack in `compact_files`** (#9604, breaking): `max_data_files_per_fragment` (default
+  off) merges a fragment's column files and commits a `DataReplacement { data_change: false }`,
+  keeping fragment ids and index coverage. `scope` selects rewrites or repacks.
+- **Deferred-remap compaction withdraws coverage** an index cannot follow through the fragment reuse
+  index, in the compaction commit itself (#10833, breaking).
+- **`merge_insert` rejects a partial `list<struct>` source** (#11329, breaking): it could commit
+  inconsistent list structures that later panicked or read wrong values. Supply all item fields.
+- **`merge_insert` sees concurrent `FixedSizeBinary` key inserts** (#10813); before, stale writers
+  could commit duplicate keys.
+- **An `update` that matches no rows commits nothing** (#10839). `delete("false")` still forces a
+  new version.
+- **Commits across cleaned-up history** (#11079): an operation that depends on its read version's
+  schema is refused when the versions in between were removed.
+- **MemWAL**: vector search scans the base table flat when it has no usable covering index, instead
+  of dropping its rows (#10893, critical-fix, a query-time planner change); Python `ShardWriter.put`
+  / `delete` cap buffered input at `max_bytes`, 256 MiB (#11228, breaking); ordered top-k on the
+  Rust `LsmScanner` (#9214; Python `order_by` arrives in v17).
+
+**Vector indexes and index lifecycle**
+
+- **New index type `IVF_HNSW_RQ`** (#10522, breaking), `index_version` 3; 14.0.3 skips it with a
+  warning and scans. #10910 (breaking) scores graph nodes with the full multi-bit codes by default;
+  `rq_graph_scoring="one_bit_rerank"` is the faster per-query option.
+- **Mixed vector segments under one index name are refused** at commit (#10761 `CreateIndex`, #11213
+  Transaction V2; both `critical-fix`), and a search over an already mixed index now fails instead
+  of ranking by the wrong metric. Replace such an index.
+- **Merged segment coverage checks every contributing build version** (#10823, `critical-fix`):
+  stale entries could answer after an in-place update or restore. Unknown provenance now goes to the
+  scan path. The PR does not say whether already merged segments need a rebuild.
+- **Optimize no longer panics on legacy IVF segments and uint8 IVF_HNSW_FLAT** (#11263,
+  `critical-fix`). Legacy IVF_HNSW_PQ returns `NotSupported` until retrained.
+- **Dot IVF_PQ low recall** in distributed builds (#11218) and `accelerator=` builds (#11199,
+  #11173). The bad codebook or codes are stored in the index, so rebuild affected ones.
+- Multivector optimize kept old entries of reshuffled rows after a partition split (#11107).
+- **Bit 13, independent covering fields, is live** (#10662): a table that needs it is refused by
+  earlier releases. No Lance builder sets it by default.
+- `local_fragment_aliases` added to `IndexMetadata` behind bit 20 (#10780, breaking for Rust struct
+  literals); `v15.0.0` refuses tables that use it.
+- `IVF_HNSW_*` works under deferred index remap with deletions (#11141).
+- IVF_HNSW_PQ indexes written by 0.17 to 0.24 are readable again; on 0.20 to 0.24 datasets search
+  silently skipped them (#11442). Upgrade is enough.
+- New surface: WARP multivector search, used automatically (#10927); `consolidate_selected`
+  (#10698); Python `max_rows_to_consolidate` (#10762); Java consolidation, where
+  `OptimizeIndices.commit` now requires the planning options (#10755, breaking);
+  `LANCE_IVF_TRAINING_SAMPLE_BLOCK_ROWS` (#11270).
+- `lance-linalg`: `hamming_distance_batch` replaced by `hamming_distance_batch_into` (#10112,
+  breaking); the AVX-512 row-major dist-table C kernel and its extern symbol are gone (#10115,
+  breaking).
+
+**Scalar, FTS and JSON indexes**
+
+- **Breaking:** NGram, RTree and MinHash LSH store row addresses at index version 1 (#9858); the
+  JSON wrapper follows its target (#9856). NGram, RTree and JSON stay at v0 without stable row IDs;
+  MinHash is always v1.
+- **Breaking (Rust):** the R-tree moved to `lance_geo::rtree` / `lance_geo::query`, and the `geo`
+  features of `lance-index` and `lance-geo` are gone (#10579). `lance` keeps `geo`. Nothing changed
+  on disk.
+- **Breaking (Rust):** scalar results on stable-row-ID tables stay in the row-address domain through
+  the pipeline (#11012); `lance-arrow-scalar` and `lance-arrow-stats` merged into `lance-arrow`
+  (#11294).
+- **Silent result change:** `json_get_*(col, '$.a.b')` no longer uses an index whose path is
+  `$.a.b`. The accessor takes one literal key, so the filter now matches nothing; 14.0.3 returned
+  the nested row through the index. Rewrite to
+  `json_extract(col, '$.a.b') = '"v"'` (the literal is serialized JSON, so strings keep their double
+  quotes), which is indexed from v16. (No PR in the list names this; `path_matches_typed_accessor` is already in
+  `v15.0.0-beta.10`.)
+- JSON index accessors whose type differs from the indexed type fall back to a scan instead of
+  dropping rows (#11132, #11175), and the legacy-format recheck no longer panics (#10746).
+  Query-time.
+- BloomFilter optimize kept stale null rows of rewritten fragments (#11054). **Recreate** an index
+  that an earlier optimize merged this way.
+- Multi-segment scalar indexes now restrict each segment to its own fragments (#11045). Query-time.
+- `fts()` declares `_score`, so `COUNT(*)` and naming `_score` work; a dataset column named `_score`
+  is rejected (#11108).
+- Phrase queries are scored against the whole corpus, unindexed rows included, so scores move
+  (#10547); tables with deleted rows get the shared scorer as well (#11139).
+- `with_position=True` with the `ngram` tokenizer is refused at creation (#10575). Existing indexes
+  load.
+- `limit` no longer cuts candidates before an FTS filter or a vector and FTS combination (#10862,
+  #10836).
+- New: experimental `listelement` index for `any_element` filters (#10949, #10950). Composite BTree
+  keys and writer bit 22 are specified only (#10358).
+
+**Object stores, namespaces, language APIs**
+
+- **Breaking, Python:** `create_table_version`, `describe_table_version` and
+  `batch_delete_table_versions` always return `lance_namespace` response models; a dict request no
+  longer gives a dict back. Use attributes or `model_dump()` (#11113).
+- **Breaking, Python:** `LanceDataset.count_rows(fragments=...)` raises `TypeError`. It ignored the
+  selection and returned the whole-dataset count before (#11347).
+- **Breaking, namespace JSON schema:** timestamp and duration types carry unit and timezone; older
+  readers reject the compound names (#11059).
+- **Breaking, managed namespaces:** a version with no namespace record is `NotFound` (`ValueError`
+  in Python) instead of `TableVersionNotFound`, and cleanup deletes the staging manifest no record
+  points to (#10826).
+- **Breaking, Java:** `OptimizeIndices.commit` requires the planning options (#10755).
+- **Breaking, Rust execution wire:** `FilteredReadOptionsProto` gains `list_structure` and
+  `has_fragment_ids`. Older executors ignore both; an old executor reads an explicit empty fragment
+  selection as "no selection" and scans everything (#10766, #10863).
+- Default change: unset `LANCE_IO_CORE_RESERVATION` is `min(cpus / 4, 2)`, a flat 2 before; machines with 2 to 7
+  CPUs get more compute threads (#11425).
+- Default change: AIMD read ceiling 10000 -> 11000 req/s on native general-purpose S3, and each
+  operation class is tunable with `lance_aimd_<class>_<setting>` (#11364).
+- Top-k late materialization could return rows from fragments outside the requested scope (#11097);
+  `limit=0` with an ordering panicked (#10959). Query-time bugs, upgrading is enough.
+- Revision-pinned `hf://` datasets could be read through another revision's store (#11310);
+  transient HF 429s honor `Retry-After` (#11304).
+- New: `ObjectStoreParams::http_connector` (#10471), `aws_profile` storage option for S3 and
+  `s3+ddb://` (#11360), streaming downloads that resume within `download_retry_count` (#11255), SQL
+  bind parameters (#10439), `take(io_parallelism=...)` (#11353), `LANCE_MEMORY_OBSERVE` (#10451,
+  #10866).
+
+**Performance**
+
+- **Cleanup uses bulk deletes** (#10787): 1,000 paths per request once a batch holds 100; manifests
+  stay single.
+- **Paged version listing** (#11007, #10966): `versions(offset, limit, descending)`,
+  `count_versions()`; `versions()` reads manifests concurrently.
+- **Session cache resize** (#10657): `set_index_cache_capacity` / `set_metadata_cache_capacity`.
+- **Compaction no longer converts `lance.json` columns** (#11458): stored bytes are copied as they
+  are. Text wrongly written into such a column stays wrong; compaction does not repair it.
+
+### The v16 line (release-root/16.0.0-beta.N -> v16.0.0-rc.3)
+
+**Not final**: `rc.3` (2026-12-22) is `main` at `3142f3de7` (#12766, 2026-12-16) plus two backports,
+#12911 (`rc.2`) and #13464 (`rc.3`). 1082 commits past `v15.0.0`; 45 `breaking-change`, 35 `format-change`
+and 8 `critical-fix` PRs. It re-rooted from 15.1 after two betas (`v15.1.0-beta.1`, `.2`), triggered by
+#11232, a public `disable_transaction_file` field.
+
+**File format, encodings, crates**
+
+- **2.3 format frozen, code not flipped (#12246, breaking).** The spec drops its "unstable" labels,
+  but `is_unstable()` still matches `V2_3`, the writer still warns, `stable` is still 2.2 and `next`
+  is 2.3. **2.3 files from `v15.0.0` or earlier do not read on v16/v17, nor the reverse** (hard errors on
+  most column shapes, checked with wheels). Rewrite to 2.2 with the release that wrote
+  them.
+- 2.3 schema changes before the freeze: `Delta` renamed `MonotonicDelta` (#11571),
+  `ChunkedDictionary` and explicit packed widths (#11828), packed dense repetition index (#11860),
+  sparse chunks without empty slots (#12629).
+- 2.3 codecs added: 128-bit bitpacking (#6858), IntegerBitpacking (#11838), ShiftedBitpacking and
+  16-bit ByteStreamSplit (#12395), FSST dictionaries (#12620), Pcodec for integers, temporals and
+  Decimal128/256 (#12619), per-value constants and fixed-width packed structs (#12132, #12224).
+- **Breaking:** a base nested inside its own table root can no longer hold managed payloads, and
+  cleanup aborts before deleting anything on tables with such or non-canonical references: "Rewrite
+  the affected references into the canonical layout before retrying" (#12710).
+- `Decimal32`/`Decimal64` on 2.3 tables only, with sticky paired bit 23 (#11593, #11594).
+- **`lance-encoding:minichunk-size` is enforced (#11576):** 2.1 writes now fail for fixed-width
+  targets above
+  8186 bytes; `v15.0.0` used its default chunking, and warned only from 32 KiB.
+- Values larger than 32 KiB are compressed by default only when a sample shrinks by at least 15%
+  (#12381); more low-cardinality 2.2 pages are dictionary-encoded (#11626,
+  `LANCE_ENCODING_BOUNDED_DICT=0` to disable); wide variable-width batches are split into pages of
+  at most 32 MiB (#11769). No format change; existing files stay as written.
+- **Python 3.10 dropped** (#12428), MSRV 1.98 (#11488), `object_store` 0.14.3 (#12544),
+  free-threaded `cp315t` wheels (#12018).
+- **Breaking (Rust):** `PageEncoding::Structural` and `Planar` payloads are boxed (#11742).
+- New crates: `lance-index-utils` (internal, #12350) and `lance-io-ffi` (experimental read-only C
+  ABI for object stores, #12442).
+- **Wrong-column reads fixed (#12287):** on 2.1+ files, `lance-encoding:packed` on a list,
+  fixed-size-list or map field shifted the column mapping, so projecting a later column could return
+  its neighbour. Raw Blob v2 file reads of selected descriptor children returned the wrong child
+  (#11633, "does not require rewriting existing files").
+- Dropping one child of a packed struct is rejected; on 2.1/2.2 the survivor read from the wrong
+  positions (#12700).
+- `write_dataset(schema=...)` now applies to Arrow tables, readers, scanners and datasets, where it
+  was silently ignored (#11875).
+- `FixedSizeList<Struct>` on 2.0 is rejected at write; before, the file was written and could not be
+  read back (#12164).
+
+**Tables, schema, blobs, cleanup**
+
+- **Managed blobs are on by default for newly created 2.2+ tables with a Blob v2 column (#12694).**
+  This sets sticky reader/writer bit 14, so Lance v13 and earlier cannot open them; v14.0.x and
+  v15.0.0 can if it is a 2.2 table; no 2.3 table crosses between v15 and v16. Raw descriptor scans
+  return `kind` 4 or 5. Opt out at creation with schema metadata `lance.blob.managed = "false"`.
+  Existing unflagged tables are unchanged.
+- **Non-reusable field IDs can be turned on at creation (#11628), but stay off by default**:
+  `enable_non_reusable_field_ids=True`. Python and Java gain `migrate_to_non_reusable_field_ids`
+  (#11472). Allocating a first clustering definition activates them too.
+- `FLAG_UNKNOWN` is `1 << 26`: bit 20 supported (#11280), bit 23 Decimal32/64 (needs file version
+  2.3, #11594), bit 24 index feature flags (reserved, #11695), bit 25 index minor versions (opt-in,
+  #11908). `ScalarIndexPlugin::current_minor_version` is a new required method.
+- `get_frags_from_ordered_ids` resolves fragments correctly on unsorted legacy manifests (#12351).
+  An index built over a fragment subset of a Lance 0.10-era table by an older release may cover the
+  wrong fragments.
+- Field-metadata updates that change how stored data decodes are rejected (#11331). Before, marking
+  an existing list or struct `packed` made it read back as NULL.
+- Casting a column keeps user field metadata (#11679).
+- Branching or cloning from a detached version is rejected (#11326); it used to leave a copy that
+  could not be opened.
+- Tag updates are conditional and report a conflict on a concurrent change (#11543). `tags.observe`
+  guards a promotion (#12373). `tags.create` and `create_branch` accept `metadata=` (#11544).
+- Cleanup now protects versions whose tag record names branch `"main"` (#12283). For managed
+  versioning, catalogs must implement `list_table_tags` or cleanup and expiry stop (#12421).
+- Partial updates no longer stamp untouched rows with a newer version, which made updated-rows
+  deltas return them (#12729). An update mixed with inserts no longer marks never-indexed rows as
+  covered by an index (#12727).
+- Deletion offsets past the end of a fragment are rejected at write (#11602). `add_bases` accepts
+  more than one unnamed base path, as `initial_bases` already did (#12223).
+- `lance.zone_write_seeds.enabled` collects seeds before any ZoneMap exists, without setting bit 16
+  (#11373).
+
+**Transactions, writes, MemWAL**
+
+- **Transaction file names are per attempt** (#11657, critical-fix): resubmitting a committed
+  transaction could delete the committed version's file. Read `Manifest.transaction_file`; the UUID
+  in the name is no longer `Transaction.uuid`.
+- **`disable_transaction_file` is public** (#11232, breaking for `WriteParams` literals): keeps the
+  transaction inline only, per commit. Pre-v14 readers cannot rebase across such a version.
+- **Transaction V2**: actions are built through constructors, fields are private (#11014, breaking);
+  conflicts are checked against the state change since the read (#11241); append, config and
+  schema-evolution action sets resolve against legacy operations instead of always conflicting, except
+  `UpdateMemWalState` (#10473, #10474). Clustering and
+  object-metadata arms are specified but refused until v17 (#11961).
+- **A restore on a table with a MemWAL is refused** (#10140, format-change); the same PR credits
+  index catch-up on a table emptied by deletes, whose SSTables were never trimmed before.
+- **`drop_columns` refuses a primary-key column while a MemWAL is attached** (#11043).
+- **`merge_insert` rejects nested join keys** (#11306): `meta.id` could match the unrelated
+  top-level `id` and overwrite another row. Write-path fix; the PR describes no repair for rows
+  already overwritten.
+- **A stale delete now conflicts with a `DataOverlay`** covering its rows (#12292); it could delete
+  rows that no longer matched.
+- **Lost commits reclaim their files** (#11230, #11999, #12028): index directories, in-process
+  compaction output, inserts.
+- **Provider-declared commit handlers** (#8774): `ObjectStoreProvider::commit_handler()`.
+- **Python**: `append_idempotency_property=` and `AppendAlreadyCommittedError` (#12519, Java too);
+  `commit_message=` on delete, update, merge_insert, compaction, restore and schema evolution
+  (#12347, #12686, #12716, #12743, #12757, #12767); a custom lock's `CommitConflictError` counts as
+  a conflict and is retried (#11535); `commit()` keeps the source dataset's namespace and storage
+  options (#12660, breaking).
+- **Known bug in `v16.0.0-rc.3`: partial-schema `merge_insert` can swap struct children.** A source
+  that omits columns and orders a struct's fields differently from the table stores each value under
+  the other name, silently. Order the fields as in the table, or send every column. Rows already
+  written stay wrong (#13360, fixed in v17 only).
+
+**Vector indexes and index lifecycle**
+
+- **Unrefined cosine `_distance` and `distance_range` use `1 - cos` on quantized indexes** (#12091
+  IVF_RQ, #12295 IVF_PQ/IVF_SQ/IVF_HNSW_PQ/IVF_HNSW_SQ, #12635 XTR multivector; none labeled
+  breaking). They were `2 * (1 - cos)` through `v15.0.0`; halve hard-coded thresholds. No rebuild.
+- **Dot PQ codes written by `optimize_indices` were wrong** (#12320), also with a supplied codebook
+  on the legacy writer and in `IndicesBuilder.transform_vectors` (#12284). 14.0.3 and 15.0.0 are
+  affected. Upgrading does not repair stored codes; `retrain=True` does (checked).
+- **Legacy 4-bit IVF_PQ files** (#11377, `critical-fix`): packed ones search again; unpacked or
+  mis-remapped ones return `NotSupported` asking for a rebuild.
+- **Rows claimed but not indexed:** accelerated builds under `torch.distributed` (#12277) and
+  `load_shuffled_vectors` after an append (#12285). Rebuild affected indexes.
+- float16 k-means centroid overflow (#11285): existing centroids are not rewritten.
+- Prefiltered search returned null-vector rows (#12171) and rows outside `distance_range` (#11369)
+  when the filter passes `k` rows or fewer. Upgrade is enough.
+- **Compaction builds the index remap in `compact` form by default** (#9961, spec #10704).
+  `lance.compaction.index_remap_mode=direct` still works.
+- **Index minor versions** (#11907, #11908, both breaking): opt in with
+  `start_tracking_index_minor_versions()`; sets never-cleared writer bit 25, which 14.0.3 and 15.0.0
+  writers refuse even after the config key is removed. External `ScalarIndexPlugin`s must add
+  `current_minor_version`. All built-in types are at 0. New `max_rows_to_upgrade`.
+- `index_feature_flags` (field 15) and bit 24 reserved (#11695); no release accepts bit 24 yet.
+- `local_fragment_aliases` read and maintained for scalar indexes (#11280, breaking for Rust struct
+  literals).
+- **HNSW graphs reused on optimize** (#11461, breaking); #12911 (from v16.0.0-rc.2) rebuilds
+  partitions with pre-v11 level offsets, which otherwise made the merge fail. #11461 also brings
+  `enable_partition_rebalancing` to Python and Java; #11702 allows it with `num_indices_to_merge=0`.
+- e-means training, opt-in (#11459, breaking for Rust literals). IVF_PQ from partition artifacts
+  (#11830, breaking for Rust literals).
+- A column with no vectors yet gets a definition-only index instead of an error (#11899).
+- Quantized refinement covers IVF_SQ and IVF_HNSW_SQ (#11126). HNSW `ef` floor is `min(256, graph
+  nodes)` (#11612). Large-k Auto probing widened (#11615): higher recall and latency under filters
+  or deletes.
+- `merge_index_metadata` is deprecated and errors for every type (#12588). Rust
+  `IndexSegmentBuilder` returns as a single-segment builder (#12676, breaking).
+- Optimize can merge segments inherited by a shallow clone (#12586). Compaction leaves fragments
+  covered by an unreadable index alone on stable-row-ID tables too (#11866).
+- Vector row-address domain renumbered to version 4 and PCA to 5 (#11693, spec only). #13464
+  (v16.0.0-rc.3) makes v16 writers treat v4 vector segments as address-domain.
+- `IsIn` query values are Arrow arrays in Rust (#11774, breaking); serialized index results carry a
+  `mask_domain` column, so upgrade readers before writers (#12488, breaking);
+  `ANNIvfSubIndexExecProto.quantized_refine_factor` added (#12029, breaking for Rust literals).
+
+**Scalar, FTS and JSON indexes**
+
+- **Breaking, format:** FTS stores row addresses on stable-row-ID tables, index version 4 (#11018).
+  14.0.3 and 15.0.0 ignore such an index: a query that names its column scans, a plain-string query
+  errors. 14.0.3 refuses to write the table. **15.0.0 does write it, and its compaction leaves the
+  index claiming fragments it has no rows for: searches return nothing until the index is
+  recreated** (reproduced with 15.0.0, 16.0.0rc3 and 17.0.0b4; `optimize_indices` does not repair
+  it).
+- **Breaking:** legacy Bitmap `shard_id` builds (#10999) and shared-UUID FTS builds (#11483) are
+  gone, and a caller's `index_uuid` is refused with `fragment_ids`. Rebuild unpublished Bitmap
+  shards; committed indexes stay readable.
+- **Breaking (Rust):** FTS exec nodes emit `_rowaddr` (#12184). Under a finite memory pool a search
+  can return a retryable `ResourcesExhausted` (#12263).
+- **Silent default change:** `fuzziness=None` (Python) and `Optional.empty()` (Java) now mean
+  automatic fuzziness, not exact (#12384). Pass `0` for exact.
+- **Rebuild FTS indexes** with `replace=True` and the original options: `icu` / `icu/split` with
+  stop words (#11518); `code` with `split_identifiers=True` (#12317, #12575). `optimize_indices`
+  keeps old postings.
+- Fuzzy queries use the index tokenizer (#12390). "The change needs no index rebuild or format
+  change."
+- FTS maintenance keeps the posting format; it could record V2 for a V1 or V3 segment (#11284).
+- Equal-scoring FTS hits are cut in a fixed order, so paging through ties is stable (#11995).
+- An appended FTS segment no longer brings back old hits of a replaced fragment (#12600).
+  Query-time.
+- ZoneMap kept stale null positions after a column rewrite plus deferred compaction (#10945;
+  completed by #13344 in v17). **Rebuild** affected indexes.
+- `json_extract` equality and `IN` use a JSON index again, nested paths included (#11651). New typed
+  extractors `json_extract_string` / `_int` / `_float` / `_bool` scan (#11127).
+- JSON text stored in `lance.json` columns by some 15.0.0 writers is read correctly (#11952,
+  #11991). **Rebuild** JSON indexes built over it.
+- JSONB: text nested deeper than 127 is rejected on write (#11782); a value too large for the format
+  errors instead of being corrupted (#11791); `TimestampTz` orders by UTC instant (#11815); a
+  malformed header cannot request a huge allocation (#11787).
+- LabelList no longer indexes labels hidden under a null list (#11283). The PR does not say whether
+  existing indexes need a rebuild.
+- FM-Index (#12099) and RTree (#11086) are remapped by compaction instead of losing coverage.
+- `listelement` metadata gained its key fields (#11062): **rebuild** indexes built by v15.0.0, which
+  v16 skips; v15.0.0 skips the new ones.
+- New: FTS covering columns (#11661, #11662), which set bits 7 and 13 and lock out v14.0.3 and
+  older; named FTS index (#11745); `MatchQuery(json_path=)` (#12298); ordered BTree reads for `ORDER
+  BY ... LIMIT` (#11124, #12214, #12315, #12316); `indexed_rows=` in plans (#12312); seeds for
+  unindexed columns (#11373); Python `ds.stats.column_value_range` (#10063).
+
+**Object stores, namespaces, language APIs**
+
+- **Breaking, reads:** a dataset only reads its own storage authority. Bases in another bucket,
+  account or scheme need `base_store_params` on every open; unregistered external blobs
+  (`base_id=0`) need `read_params={"allow_external_blob_outside_bases": True}`; a remote dataset
+  never reads local bases. Same-bucket shallow clones are unaffected. No data rewrite is needed
+  except for Java, which has no read opt-in: register bases and rewrite those blobs (#12429,
+  replacing the stricter #12258 of the v16 betas).
+- **Security, credential vending:** the cache keyed on the first 64 characters of the bearer token,
+  so tokens with a shared prefix received each other's storage credentials (#11903).
+  `DirectoryNamespace.create_table` returned the namespace's own static credentials (#12282).
+  Directory-only table names such as `../x` escaped the namespace root (#12189). All three are
+  present in `v15.0.0`.
+- **Breaking:** Time32 / Time64 columns are reported as `time32:<unit>` / `time64:<unit>` (#11506).
+- **Breaking, Python:** a pickled namespace dataset keeps its client, so a custom client must be
+  picklable (#11947); `commit()` and `commit_batch()` keep the source's namespace and storage
+  options (#12660). On v15 such a dataset restored in a worker commits past the namespace.
+- **Breaking, Python:** Pydantic tuples with mixed element types raise `TypeError`; `(7, 0.875)` was
+  stored as `[7, 0]`. Values already written that way are lost (#12515).
+- Explicit `allow_http`, `client_max_retries` and `client_retry_timeout` finally beat their
+  environment variables (#12725).
+- `use_opendal=true` on GCS and Azure no longer doubles the path prefix. Tables written that way
+  before sit under `<path>/<path>` and do not open at their old URI (#12724).
+- Default change: AIMD reads go to 20000 req/s at +600/s on general-purpose S3 (#11622), and start
+  at 5000 with +2000/s and burst 250 on S3 Express (#12300). Retry-exhausted 500s and timeouts no
+  longer count as throttles (#12499).
+- `LANCE_IO_THREADS=0` is an error instead of being clamped to 1; the variable is read when the
+  store is built (#11714).
+- Destructive cleanup is refused by default for REST and custom namespace clients, because it
+  deleted manifests the catalog still advertised (#12713).
+- Vended AWS, GCS and Azure credentials cover table paths with spaces or non-ASCII characters
+  (#12162, #12281).
+- `LanceFileReader.take_rows` rejects indexes above `u32::MAX`, which wrapped to another row
+  (#11520).
+- New: retry backoff settings (#11704), `ComputeConfig` and `io_parallelism` in Rust (#11714), SQL
+  `hybrid(...)` (#11066, #12572), per-session read memory limit (#10802), size-bounded `plan_splits`
+  (#12372), cursor pagination in Rust (#12128), `cosn://` and COS temporary credentials (#12309),
+  `migrate_to_stable_row_ids` in Python and Java (#11150), Java `addBases` / `deepClone` (#11160),
+  experimental read-only C interface for external stores (#12442).
+
+**Performance**
+
+- **Default scan I/O budget changed** (#11611): 2 GiB becomes 1/32 of the Linux cgroup limit (32
+  MiB-2 GiB), else 256 MiB, per scheduler. Set `io_buffer_size` or `LANCE_DEFAULT_IO_BUFFER_SIZE` to
+  pin the old value.
+- **Wide projections return 16 MiB batches** (#11619) when no batch size is set, on V2.1+.
+- **`ORDER BY col LIMIT n` can be served from a BTree** (#11124, #11846, #12214, #11925):
+  `ordered_index` = `auto` (default), `required`, `off`.
+- **Index cache budget is shared across shards** (#11609): large partitions can use the whole index
+  cache.
+- **IVF partition pages colocated** (#12147, #12396): new IVF_PQ/RQ/SQ/FLAT segments can be read
+  with one GET per partition. Existing segments get it only when rebuilt or merged. No format
+  change.
+- **Per-session read memory limit** (#10802): `Session::with_read_memory_limit`, Rust only in v16.
+- **Cleanup metrics** (#12669): `lance_cleanup_*`.
+- **`take_row_ids`** (#11430) is public in Python; `_take_rows` stays as an alias.
+
+### The v17 line (release-root/17.0.0-beta.N -> v17.0.0-beta.4)
+
+**576 commits** past the v16 branch point to `v17.0.0-beta.4` (2026-12-22, the tracked tag); 5
+`breaking-change`, 8 `format-change` and 2 `critical-fix` PRs. It re-rooted from 16.1 after one beta
+(`v16.1.0-beta.1`), triggered by #11973 (object metadata in Transaction V2 actions).
+
+**File format, encodings, crates**
+
+- 2.1/2.2 files now store wide packed structs of fixed-width children that earlier releases refused
+  at 256 bytes per row or more (#13368).
+- 32-bit fixed-width columns can be dictionary-encoded (#12951); page compression fans out from 1
+  MiB instead of 8 MiB with unchanged bytes (#13126).
+- `evacuate_blob_packs` in Python and `evacuateBlobPacks` in Java (#13210).
+- **Legacy 0.1 writer turned nulls into text (#13396):** updating a string column with `||` wrote
+  the bytes under null slots, so nulls came back as values. The fix is in the v1 writer; the PR says
+  nothing about rows already written.
+- Constant pages under null fixed-size lists could be written but not read ("Found unmasked nulls
+  for non-nullable StructArray field"); the fix is reader-only, so "files that are already written
+  become readable" (#13377). Scans that split a fixed-size-list row across full-zip shards are
+  fixed, on-disk format unchanged (#13141).
+- Schema evolution on `FixedSizeList<Struct>` children no longer drops the child or leaves the
+  column unreadable; "stored bytes remain intact" (#13211).
+- Wildcard compression rules in `CompressionParams` are chosen by the most literal characters, not
+  by hash order (#13140).
+- File metadata cache entries are scoped by object store, so equal relative paths on two stores no
+  longer share metadata (#12960).
+- JSON functions are documented as usable in projections (#13013); this already worked in 14.0.3 and
+  15.0.0.
+
+**Tables, schema, blobs, cleanup**
+
+- Persistent table UUID: opt in with `enable_table_uuid=True` at creation, read with `ds.uuid`
+  (#12522, #12523). Writer-only bit 26: v12 to v16 clients can read the table but refuse to write
+  it. `FLAG_UNKNOWN` is `1 << 27`.
+- **Commits that omit a non-nullable subfield inside an existing container are rejected (#13201,
+  breaking).** Before, `add_columns` with an all-null non-nullable subfield succeeded and every
+  later scan of the container failed until the subfield was dropped or made nullable. #13336 adds
+  the check for rewrites.
+- `evacuate_blob_packs` repacks sparse managed blob objects; `force=True` purges deleted payloads
+  from the current head only (#12734). `tracked_files()` lists blob files (#13018).
+- Cleanup keeps `_blobs/` objects newer than five minutes, or possibly referenced by uncompacted
+  MemWAL data, even with `delete_unverified=True` (#12904).
+- Branch deletion and tag writes coordinate through `_refs/intents/` objects; an interrupted request
+  can leave a record to clear by hand (#12885). `branches.deletion_blockers` lists what pins a
+  branch (#13466). `TagSnapshot.publish` swaps a tag's version and metadata together (#13084).
+- `alter_columns` that swaps the names of two nested siblings and casts both no longer exchanges
+  their values (#13032).
+- A 2.0 table with a field cast inside a list reads again after upgrading, with no rewrite (#13163).
+- Unsupported-flag errors name the offending bits as `2^N` (#13194).
+- `DatasetDelta.change_counts()` counts inserted, updated and deleted rows (#13417). Rust
+  `Dataset::explain_deep_clone` previews a deep clone (#13477).
+
+**Transactions, writes, MemWAL**
+
+- **Deletes rebase more often**: overlapping deletes union their deletion vectors (#12742 spec,
+  #12739), and a delete lands over a value-preserving column repack (#12566 spec, #12551).
+  `num_deleted_rows` counts the rows this commit removed.
+- **`num_retries` / `max_retries` means retries after the first attempt** (#12554). Through v16, n
+  gave `max(n, 1)` attempts, so 1 meant no retry.
+- **Config conflicts**: different metadata keys on one field no longer conflict (#12918); a stale
+  whole-map config replace now does (#13234), where it silently cleared the winner's keys.
+- **`drop_index` racing a compaction** that rewrote the segment is a retryable conflict (#13115);
+  before, both succeeded and the index survived. The PR describes no repair for an index that
+  survived a drop.
+- **A stale delete-only `merge_insert` conflicts with an overlay** on its rows (#13401).
+- **`merge_insert` rejects a null partial struct** on a matched row (#13137), which cleared the
+  supplied child and kept the omitted one. Send the complete struct to clear it. Conditions treat
+  fields of a null source struct as null (#13387). `v16.0.0-rc.3` alone swaps the values of struct
+  children when a partial-schema source lists them in another order than the table (#13360, fixed in
+  v17; `v14.0.3` and `v15.0.0` are right). These are write-path fixes and the PRs describe no repair
+  for values already written.
+- **Transaction V2 `AddClustering`** and object metadata on added fragments and segments (#11973,
+  breaking + format-change). Builds before v17 refuse such actions.
+- **MemWAL blobs are managed blobs** (#12640, format-change) under the base table's `_blobs/`;
+  replay rejects legacy packed or dedicated descriptors. Cleanup protects them with an age
+  watermark, using new `SsTable` fields `oldest_write_millis` and `blob_bytes` (#12904,
+  format-change).
+- **MemWAL writer defaults take effect** (#13026): table defaults were recorded but ignored on open.
+  Defaults stored by older versions stay ignored unless opted in.
+- **Branches and clones get their own MemWAL identity** (#13145); reusing a shard id could hide the
+  first writes. It "does not repair existing tables".
+- **Dropping a column a sharding spec uses is refused** (#13000).
+- **MemWAL readers from a URI**: `mem_wal_shard_snapshots()` and `LsmScanner.latest(dataset)`
+  (#12844), `ShardWriter.flush()` in Python and Java (#12875, #13171).
+
+**Vector indexes and index lifecycle**
+
+- **Opt-in row-address domain for vector indexes** (#11646, breaking; `index_version` 4, `_rowaddr`
+  column; RQ spec #12971). Config `lance.vector_index.row_addr_domain="true"` is "test-only". v14 to
+  v16 readers skip such segments and scan. A `v15.0.0` compaction or unrelated-column update
+  silently loses KNN hits on v17 (both reproduced); rebuild the index.
+- **Deferred index remap on stable-row-ID tables works in release builds** (#12749) if every index
+  stores row addresses; the default vector index does not, so it blocks it (#13035 admits only
+  version 4). Sets bit 9: 14.0.3, 15.0.0 and 16.0.0rc3 refuse to open the table.
+- `refine_factor` plus an upper `distance_range` no longer drops in-range rows (#13394). Upgrade is
+  enough.
+- HNSW search continues from the entry point when the beam falls short (#12839). Upgrade is enough.
+- Vector distances treat element-level nulls as zero for float and uint8 vectors (#13426).
+- Lost coverage after merge plus deferred compaction now logs a warning with a rebuild suggestion
+  (#13195).
+- Vector compaction, optimize and consolidate planning no longer hold every segment open (#13402,
+  #13418).
+- KMeans rejects zero `k`, `max_iters` or `redos` (#12943). New Python options
+  `merge_write_pipeline_depth` (#13050) and `sq_sample_rate` (#13191); `PartitionArtifactBuilder` in
+  Python and Java (#13219).
+
+**Scalar, FTS and JSON indexes**
+
+- **Rebuild FTS indexes** with `replace=True` and the original options: `simple` or `code` over text
+  with combining marks (#12775); `code` with `index_operators=True` (#12792); `code` with
+  `split_identifiers=True` over non-ASCII identifiers (#12857).
+- ZoneMap refresh after a partial column rewrite and deferred compaction returned non-null rows for
+  `IS NULL` (#13344). "Already-affected ZoneMap indexes still need to be rebuilt."
+- BM25 pruning could skip the true top hit (#13122). "Existing indexes work without a rebuild."
+- A higher phrase `slop` could lose an exact match (#13127); flat BM25 could count a term twice at
+  one position (#13129). Query-time.
+- FM-Index queries no longer load whole partitions; transient memory is capped at 256 MiB per
+  process (#13123). No format change.
+- JSON indexes over a v1 BTree or Bitmap keep coverage through eager compaction (#13340), and an
+  index built before any value existed adapts its type on optimize (#13273).
+- New: `scalar_index_policy="require_full"` (#13054); a warning at one million uncovered rows
+  (#13188); `MatchQuery(last_as_prefix=True)` (#12853); a prefilter option for `fts()` (#13183);
+  `ds.stats.bitmap_value_counts` (#13263) and `zone_null_rows` (#13267).
+
+**Object stores, namespaces, language APIs**
+
+- **Breaking:** `RestNamespace` rejects an id part that is empty or contains the delimiter (default
+  `$`), before any request. Earlier clients sent it, so `drop_table(["a$b"])` could drop `["a",
+  "b"]`. Set another `delimiter` if names contain `$` (#13411).
+- Base-scoped storage options override a shared option spelled differently (`base_1.access_key_id`
+  over `aws_access_key_id`); before, base 1 silently used the shared key (#13296, #13469).
+- Java `Dataset.updateConfig` keeps keys that are not in the call; earlier releases deleted them,
+  auto-cleanup settings included. Re-set anything lost (#13305).
+- Java `Merge` of two or more added columns after a dropped column stored values under the wrong
+  columns; the commit succeeded. Upgrading does not repair committed tables (inferred: the PR
+  changes only the write path) (#13302).
+- `LanceDataset.sort_by` and `join_asof` raise `NotImplementedError`; they crash the interpreter on
+  v15 and v16 (#12948).
+- `remap_row_addrs` with a plain integer array raised a Rust `PanicException`, which `except
+  Exception` does not catch (#13342).
+- `DirectoryNamespace`: `table_exists` honors `version` (#12933), `create_table` honors `mode`
+  without a manifest (#12932), `list_all_tables` includes child namespaces (#12926), and tables
+  written straight into the root can be dropped and altered (#13361, #13362).
+- New: opt-in persistent table UUID, `enable_table_uuid` and `ds.uuid` (#12522, #12523);
+  `CancelToken` (#11722); Python cursor pagination `to_page` (#13185); distributed aggregates over
+  scan splits (#12789, #12873, #12879); resumable `deep_clone` to local storage (#13101, #13294).
+
+**Performance**
+
+- **Top-k late materialization** (#13120): `order_by` + `limit` (up to 10,000) without a filter
+  reads wide columns only for the returned rows.
+- **`merge_insert` memory is bounded by the source** (#12489) and by `LANCE_MEM_POOL_SIZE`, which
+  its session ignored before.
+- **`overlap_data_manifest_write`** (#13004, #13233, Rust, default false) overlaps small data-file
+  PUTs with the commit.
+- **`Session(read_memory_limit=...)` in Python** (#12794).
+- **Cleanup's 7-day unverified window is configurable** (#13049): `unverified_min_age`.
+- **`get_table_stats.total_bytes` is physical file size** (#12817), so it reads higher than before.
+- **`memory://` and `shared-memory://` use the lite scheduler** (#13372).

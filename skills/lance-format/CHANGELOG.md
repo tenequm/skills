@@ -7,6 +7,59 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-24
+
+### Added
+
+- Three sections in `references/changelog-v7-v17.md`: `v15.0.0-beta.10` to the `v15.0.0` final, the v16
+  line to `v16.0.0-rc.3` and the v17 line to `v17.0.0-beta.4`, with "What changed in v15, v16 and v17" and
+  per-major rebuild lists in `SKILL.md`.
+- Manifest flag bits 20-26, a per-release table of what each build refuses, and which bits an ordinary
+  write sets.
+- Transaction V2 (`CompositeOperation`), idempotent appends, the opt-in table UUID, index minor versions,
+  `IVF_HNSW_RQ`, the `listelement` index, FTS covering columns and the v16 storage read boundary.
+- Mixed-version hazards reproduced on wheels: a `v15.0.0` compaction empties a v16+ FTS index on
+  stable-row-ID tables without an error, and does the same to v17 row-address vector segments.
+- A table of useful API that is easy to miss (scan splits, paging, I/O counters, list predicates and
+  others), the C/C++ and Go bindings, and namespace security fixes that `v15.0.0` lacks.
+- Field-verified practice: the 13 -> 14 upgrade cost on stable-row-ID tables, a writer fence for v14,
+  auto-cleanup interval `0`, and S3-compatible stores that reject the multipart conditional copy.
+
+### Changed
+
+- **Breaking:** tracked tag moves to `v17.0.0-beta.4`; the **stable pin moves `v14.0.2` -> `v15.0.0`**.
+- **Breaking:** managed blobs are the default for new Blob v2 tables from v16 (#12694), which locks out
+  v13 and older readers; they were opt-in in v14 and v15.
+- **Breaking:** scalar and FTS indexes moved to the row-address domain in code (#9858, #11018); the skill
+  called them spec only. The vector version is 4, not 3.
+- File format 2.3: the spec is stable (#12246) but the code still marks it unstable, and 2.3 files do not
+  cross the v15/v16 boundary.
+- v16 raises the MSRV to 1.98 and drops Python 3.10; 29 crates under `rust/` plus `lance-protos`.
+- The re-root streak is ten lines (7.2 through 16.1).
+- Docs mirror refreshed: 63 md + 5 svg (`guide/compaction.md` and `list_element.md` are new).
+- `references/changelog-v7-v15.md` renamed to `references/changelog-v7-v17.md`.
+
+### Removed
+
+- The advice that a covering-fields bit, FRI on stable row IDs and Pcodec are unusable; each now ships.
+
+### Fixed
+
+- One default ZoneMap write in v15 does not lock out v14: `v15.0.0` made seeds V1 opt-in (#11433). Only
+  `v15.0.0-beta.1` to `beta.32` do that.
+- LanceDB can enable stable row IDs, through the `new_table_enable_stable_row_ids` storage option.
+- A default `optimize_indices()` appends vector segments instead of collapsing them, and
+  `unindexed_fragments` does not keep reporting fragments after a deferred remap.
+- Two concurrent `merge_insert`s of the same new key conflict when `on` is the declared unenforced primary
+  key; the skill said they never do.
+- Casting an indexed column is refused; it does not drop the index.
+- JSON functions work in projections, and NGram and FM-Index are both case-sensitive.
+- `compacted_sstables` is field 5 of `Update`, and Restore against table metadata is incompatible, not
+  retryable.
+- Source citations in the reference files re-pointed at the new tag.
+
+Verified against: lance-format/lance@v17.0.0-beta.4
+
 ## [0.22.0] - 2026-11-05
 
 ### Added
