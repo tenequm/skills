@@ -1,8 +1,8 @@
-# V2 Migration Guide
+# TypeScript SDK: V2 Migration Guide
 
 Comprehensive guide for migrating from `@modelcontextprotocol/sdk` v1 to v2. **v2 is stable**: `2.0.0` shipped 2026-07-27 alongside the released 2026-07-28 spec revision, with all nine packages cut simultaneously (they have versioned independently since - see "2.0.0 -> 2.6.0"). v1.x is now the legacy line - it "continues to receive bug fixes and security updates for at least six months after the v2 release (2026-07-27)", with source on the long-lived [`v1.x` branch](https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x) rather than `main`. Canonical v2 docs (tutorial, troubleshooting, generated API reference): [ts.sdk.modelcontextprotocol.io/v2](https://ts.sdk.modelcontextprotocol.io/v2/).
 
-> **Upgrading to v2 does not change your *client's* protocol revision**: it speaks the 2025-era wire until you set `versionNegotiation`. A *server* on `createMcpHandler` or `serveStdio` serves both eras by default. See "The Two Eras" in `SKILL.md` and `references/spec-2026-07-28.md`.
+> **Upgrading to v2 does not change your *client's* protocol revision**: it speaks the 2025-era wire until you set `versionNegotiation`. A *server* on `createMcpHandler` or `serveStdio` serves both eras by default. See "Client Era Is Opt-In" in `typescript.md` and `references/spec-2026-07-28.md`.
 
 ## Table of Contents
 - [Package Split](#package-split)
@@ -310,7 +310,7 @@ app.all("/mcp", (c: Context) => handler.fetch(c.req.raw, { parsedBody: c.get("pa
 export default app;
 ```
 
-Bound to a non-loopback host, pass `allowedHosts` (and `allowedOrigins` if browsers connect) explicitly - see `transport-patterns.md`.
+Bound to a non-loopback host, pass `allowedHosts` (and `allowedOrigins` if browsers connect) explicitly - see `typescript.md`.
 
 ## Alpha -> Beta Changes (2.0.0-beta.1)
 
@@ -360,7 +360,7 @@ Why it matters concretely: before this, "the client hard-rejected a conforming s
 
 - **Auth failures are no longer treated as era evidence** ([PR #2564](https://github.com/modelcontextprotocol/typescript-sdk/pull/2564)) - a 401/403 on the `server/discover` probe now surfaces as a typed `SdkHttpError` (`ClientHttpAuthentication` / `ClientHttpForbidden`) carrying status, reason phrase, and response text, instead of triggering a legacy `initialize` fallback "which put a doomed `initialize` on the wire". If you gate your MCP endpoint behind auth, this is the fix that makes v2 clients report the real error.
 - **The default validator honors declared draft-07 / 2019-09 dialects** ([PR #2534](https://github.com/modelcontextprotocol/typescript-sdk/pull/2534)) - this unblocks every `zod-to-json-schema` user, whose default output is stamped `"$schema": "http://json-schema.org/draft-07/schema#"`. Schemas with no `$schema` still validate as 2020-12; unknown dialects produce a typed error listing the supported ones.
-- **stdio era probing runs on a disposable sibling process** ([PR #2514](https://github.com/modelcontextprotocol/typescript-sdk/pull/2514)) - some stdio servers exit on any pre-`initialize` request (rmcp-based servers do), which previously killed the server and hard-failed `connect()` under `mode: 'auto'`.
+- **stdio era probing runs on a disposable sibling process** ([PR #2514](https://github.com/modelcontextprotocol/typescript-sdk/pull/2514)) - some stdio servers exit on any pre-`initialize` request (rmcp-based servers below 3.5.1 do), which previously killed the server and hard-failed `connect()` under `mode: 'auto'`.
 - **`ConnectOptions.prior`** ([PR #2511](https://github.com/modelcontextprotocol/typescript-sdk/pull/2511)) accepts a cached era verdict via the exported `PriorDiscovery` type: `{ kind: 'modern', discover }` adopts a known `DiscoverResult` with zero round trips; `{ kind: 'legacy' }` skips the probe without pinning the client to `mode: 'legacy'`.
 - **`Protocol` and `mergeCapabilities` are re-exported** from the `client` and `server` package roots ([PR #2501](https://github.com/modelcontextprotocol/typescript-sdk/pull/2501)), restoring the v1 import for consumers that subclass `Protocol` (the MCP Apps SDK does). Each package bundles its own compiled copy - import from one package consistently within a process.
 - **SSE keep-alive frames** ([PR #2541](https://github.com/modelcontextprotocol/typescript-sdk/pull/2541)) - `createMcpHandler`'s `keepAliveMs` now applies to every HTTP SSE stream it serves.
@@ -378,7 +378,7 @@ The packages stopped versioning in lockstep after 2.0.0: `server`/`client`/`core
 
 > A `Server` or `McpServer` now serves one connection at a time, and a Streamable HTTP server transport without sessions (`sessionIdGenerator: undefined`) serves one request. An app that uses one server object, or one stateless transport, for every HTTP request fails on the second request after this upgrade.
 
-`createMcpHandler(() => sharedServer)` answers a request that overlaps another with `500` / `-32603`, reported only through `onerror`. A plain `node:http` listener without its own error handling gets an unhandled rejection that ends the process. Also in 2.3.0: `maxToolInputElements` and `expectedResource` (both off by default, both security-relevant - see `SKILL.md`); `allowedOrigins` accepts `<scheme>://*`; `registerTool` converts schemas lazily; `prompts/get` without `arguments` validates as `{}`; `tasks/get` / `tasks/cancel` servable on 2026-07-28 connections (register them only when `ctx.era === 'legacy'` if they are meant for 2025-era clients only); the client no longer follows cross-origin redirects (`redirectPolicy: 'follow'` restores it, GHSA-6prh-2h8m-c8cw).
+`createMcpHandler(() => sharedServer)` answers a request that overlaps another with `500` / `-32603`, reported only through `onerror`. A plain `node:http` listener without its own error handling gets an unhandled rejection that ends the process. Also in 2.3.0: `maxToolInputElements` and `expectedResource` (both off by default, both security-relevant - see "Security" in `typescript.md`); `allowedOrigins` accepts `<scheme>://*`; `registerTool` converts schemas lazily; `prompts/get` without `arguments` validates as `{}`; `tasks/get` / `tasks/cancel` servable on 2026-07-28 connections (register them only when `ctx.era === 'legacy'` if they are meant for 2025-era clients only); the client no longer follows cross-origin redirects (`redirectPolicy: 'follow'` restores it, GHSA-6prh-2h8m-c8cw).
 
 **2.4.0** (2026-10-23) - Skills extension (`/ext/skills`). `x-mcp-header` on a `number` parameter is rejected: 2026-07-28 HTTP clients stop listing the tool. An `outputSchema` built with `z.object(...).meta({ id })` is no longer wrapped in `{ result: ... }` for 2025-era clients, so one that read `structuredContent.result` must read `structuredContent`. Schemas with an invalid-URI `$id`/`$ref` such as `my_tool:output` stop compiling.
 
@@ -420,7 +420,7 @@ The packages stopped versioning in lockstep after 2.0.0: `server`/`client`/`core
 ### Phase 3: Optimize (after migration)
 
 - [ ] Add `outputSchema` to all tools for typed outputs
-- [ ] Implement dynamic tool loading for large tool sets
+- [ ] For large tool sets, remove and merge tools, or offer a smaller set at its own URL; never change the list per connection
 - [ ] Mirror `structuredContent` in `content`, or omit `content` on server >= 2.5.0
 - [ ] Review DNS rebinding protection (guard `createMcpHandler`; set `allowedHosts` on non-loopback binds)
 - [ ] Set `expectedResource` on `requireBearerAuth` and `maxToolInputElements` on `McpServer` - both default off

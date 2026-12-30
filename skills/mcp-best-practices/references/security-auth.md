@@ -149,7 +149,9 @@ Two vectors:
 
 ### SDK Advisories
 
-All ten published advisories of the TypeScript SDK as of 2026-12-24. **Upgrading is not always enough**: four are opt-in or need a code change (marked), and GHSA-6qxp-vccf-f47h and GHSA-w48q-cv73-mx4w need configuration in some setups.
+**Go**: server >= 1.4.1, client >= 1.9.0, five advisories in `go.md`. **Rust**: server >= 3.6.0, client >= 3.9.0, eight advisories in `rust.md`. Neither SDK checks the token audience for you.
+
+**TypeScript.** All ten published advisories of the TypeScript SDK as of 2026-12-24. **Upgrading is not always enough**: four are opt-in or need a code change (marked), and GHSA-6qxp-vccf-f47h and GHSA-w48q-cv73-mx4w need configuration in some setups.
 
 | Advisory | Severity | Affected | Fixed in | Notes |
 |-----|----------|----------|----------|-------|
@@ -157,9 +159,9 @@ All ten published advisories of the TypeScript SDK as of 2026-12-24. **Upgrading
 | [GHSA-jm63-cq47-j5jp](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-jm63-cq47-j5jp) / CVE-2026-111770 | High | server 2.0.0-2.2.0 | server 2.3.0 - **code change** | Shared transport or server instances delivered one HTTP client's messages to another. The fixed version refuses to be shared, so build server and transport per request (`createMcpHandler` with a real factory was never affected). |
 | [GHSA-345p-7cg4-v4c7](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-345p-7cg4-v4c7) / CVE-2026-25536 | High | sdk 1.10.0-1.25.3 | sdk 1.26.0 - **code change** | The v1 form of the same leak. Same fix: per-request server+transport. |
 | [GHSA-f897-62hf-6gxq](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-f897-62hf-6gxq) | High | sdk 1.10.0-1.30.0; server, node, hono 2.0.0 | sdk 1.30.1 / server 2.1.0 / node 2.1.0 / hono 2.0.1 | No limit on body size or batch length. *"A body parser such as `express.json()` does not protect you, because it does not limit batch length."* |
-| [GHSA-rvq5-wwqv-78pq](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-rvq5-wwqv-78pq) / CVE-2026-111771 | Moderate | sdk 1.6.0-1.31.0, server 2.0.0-2.2.0, express 2.0.0-2.0.1, server-legacy 2.0.0-2.3.0 | sdk 1.32.0 / server 2.3.0 / express 2.0.2 / server-legacy 2.3.1 - **opt-in** | Server bearer auth accepted tokens issued for another service. Set `expectedResource` and populate `AuthInfo.resource` - see "v2 SDK Auth Helpers". |
+| [GHSA-rvq5-wwqv-78pq](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-rvq5-wwqv-78pq) / CVE-2026-111771 | Moderate | sdk 1.6.0-1.31.0, server 2.0.0-2.2.0, express 2.0.0-2.0.1, server-legacy 2.0.0-2.3.0 | sdk 1.32.0 / server 2.3.0 / express 2.0.2 / server-legacy 2.3.1 - **opt-in** | Server bearer auth accepted tokens issued for another service. Set `expectedResource` and populate `AuthInfo.resource` - see "TypeScript v2 Auth Helpers". |
 | [GHSA-22jm-h49p-29qw](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-22jm-h49p-29qw) / CVE-2026-111767 | High | sdk 1.24.0-1.31.0 with a `taskStore` | sdk 1.32.0 (2.x not affected) | Experimental tasks not tied to the session that created them. Tasks stay shared on servers without sessions. |
-| [GHSA-w48q-cv73-mx4w](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-w48q-cv73-mx4w) / CVE-2025-66414 | High | sdk < 1.24.0 | sdk 1.24.0 | DNS-rebinding protection off by default on localhost HTTP servers. The raw transport still ships with it off, so custom setups must add the Host check themselves - see `transport-patterns.md`. |
+| [GHSA-w48q-cv73-mx4w](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-w48q-cv73-mx4w) / CVE-2025-66414 | High | sdk < 1.24.0 | sdk 1.24.0 | DNS-rebinding protection off by default on localhost HTTP servers. The raw transport still ships with it off, so custom setups must add the Host check themselves - see "Raw transport options" in `typescript.md`. |
 | [GHSA-cqwc-fm46-7fff](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-cqwc-fm46-7fff) / CVE-2026-0621 | High | sdk < 1.25.2 | sdk 1.25.2 | ReDoS in `UriTemplate`, for resource templates with exploded patterns such as `{/id*}`. |
 | [GHSA-6qxp-vccf-f47h](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6qxp-vccf-f47h) / CVE-2026-104850 | High | sdk 1.12.0-1.30.x, client 2.0.0-2.1.x | sdk 1.31.0 / client 2.2.0 | **Client-side**: the OAuth client could send credentials to an authorization server chosen by the MCP server. Also set `expectedIssuer` on the bundled providers, and fix or clear credentials saved without an `issuer`. Servers built with the SDK are not affected. |
 | [GHSA-6prh-2h8m-c8cw](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6prh-2h8m-c8cw) / CVE-2026-111769 | Moderate | sdk < 1.32.0, client 2.0.0-2.2.x | sdk 1.32.0 / client 2.3.0 | **Client-side**: HTTP transports and OAuth requests followed cross-origin redirects; *"On a `307` or `308` it also received the request body, including OAuth token requests with their `refresh_token` and `client_secret`."* Only same-origin redirects are followed now (`redirectPolicy: 'follow'` restores the old behavior). |
@@ -307,7 +309,7 @@ Client-side support shipped in `@modelcontextprotocol/client` **2.1.0** (exporte
 
 Related: Workload Identity Federation (SEP-1933), also Experimental there.
 
-### v2 SDK Auth Helpers (2.0.0)
+### TypeScript v2 Auth Helpers
 
 `@modelcontextprotocol/server` ships runtime-neutral helpers for web-standard `fetch(request)` hosts (Cloudflare Workers, Deno, Bun, Hono): `requireBearerAuth` gates requests via an `OAuthTokenVerifier`, and `oauthMetadataResponse` serves the RFC 9728 Protected Resource Metadata and RFC 8414 Authorization Server metadata documents ([PR #2420](https://github.com/modelcontextprotocol/typescript-sdk/pull/2420), [PR #2422](https://github.com/modelcontextprotocol/typescript-sdk/pull/2422)). The insecure-issuer escape hatch is an explicit `dangerouslyAllowInsecureIssuerUrl` option, no longer an env read.
 
@@ -341,7 +343,7 @@ Initial request -> 401 with scope="mcp:tools-basic"
   -> Tool call succeeds
 ```
 
-### Per-operation step-up in the SDK (server >= 2.1.0)
+### Per-operation step-up in TypeScript (server >= 2.1.0)
 
 `requiredScopes` on `requireBearerAuth` gates the whole endpoint. For a single tool, resource, or prompt, set `scopeChallenge` on its registration; the SDK answers `403 insufficient_scope` (same `WWW-Authenticate` format, `resource_metadata` taken from the gate) before the handler or any SSE setup runs:
 
@@ -367,7 +369,7 @@ WWW-Authenticate: Bearer error="insufficient_scope",
 
 Servers decide what scopes to include:
 - **Minimum**: only newly-required scopes + existing granted scopes
-- **Recommended**: existing + new + related scopes (prevents losing previously granted permissions)
+- **Recommended**: existing + new + related scopes. The spec lets you leave the existing ones out (*"servers are not required to include previously granted scopes in a challenge"*) and tells clients to add them back, but an older client that does not would lose them
 - **Extended**: all commonly co-used scopes
 
 ### Common Scope Mistakes
@@ -387,7 +389,7 @@ The released revision changes four things that affect server authors:
 - **Credentials are bound to their issuer**: clients **MUST** key persisted credentials by issuer identifier, **MUST NOT** reuse them against a different authorization server, and **MUST** re-register when it changes ([SEP-2352](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2352)).
 - **Clients declare an OIDC `application_type`** during DCR to avoid redirect-URI conflicts ([SEP-837](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/837)).
 
-On scope accumulation, the released text is prose rather than a mechanism: *"Scope accumulation across operations is a client-side responsibility."* Your server still decides what to put in each `WWW-Authenticate` challenge - see the progressive scope model above - but it cannot assume the client unions scopes for it.
+On scope accumulation, the released text is prose rather than a mechanism: *"Scope accumulation across operations is a client-side responsibility."* Your server still decides what to put in each `WWW-Authenticate` challenge - see the progressive scope model above. The step-up flow tells clients to combine new scopes with the ones they already have. Clients that predate this wording may not, so sending the full set stays the safer choice.
 
 See the [release announcement](https://blog.modelcontextprotocol.io/posts/2026-07-28/) and the [authorization spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 

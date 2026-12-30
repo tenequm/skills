@@ -7,6 +7,38 @@ and this skill adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-30
+
+### Security
+- Version floors for Go (server 1.4.1, client 1.9.0) and Rust (server 3.6.0, client 3.9.0), with all 13 published advisories of the two SDKs.
+- Inspector floor 2.21.0 (1.0.10 on v1), after 29 published advisories. `mcp-publisher` floor 1.8.58: older versions could send the token elsewhere on a redirect or leave credentials on disk.
+- Go and Rust SDK gaps: no `Origin` check, no token audience check, `public` cache scope by default, and in Go a handler panic that ends the process.
+
+### Added
+- `references/go.md` (go-sdk 1.9.1) and `references/rust.md` (rmcp 3.17.1): tested server examples, published schemas, errors, security and open bugs.
+- "What differs by SDK", and a version table for all ten official SDKs.
+- `references/testing.md`: tests with fresh agents, what Claude Code and Codex really received, raw HTTP for both eras, stdio probes, token cost per tool.
+- Result rules: one id per record, the complete next call at the end, keyset paging with totals, links never cut, "incomplete" on the first line, no bare zero, marked third-party text, named views for common jobs.
+- Input rules: limits and enums in the schema, unknown arguments rejected with the valid names, unpublished aliases, loose matching for reads and exact for writes, 64-bit ids as strings.
+- Writes with three outcomes (done, not done, unknown) and harmless repeats.
+- Restart and shutdown order; tool lists built from the caller's permissions.
+- Client facts: Codex's 512-character rule for instructions, 60 s tool timeout and 5,000-byte schema limit; Claude Code's single retry for marked tools and `anthropic/requiresUserInteraction`; Claude directory rules.
+- SEP-3676, the proposal to merge both result fields and require `outputSchema`.
+
+### Changed
+- The skill is language-neutral. `SKILL.md` keeps only rules that hold for every SDK. TypeScript material moved to `typescript.md`, `typescript-schemas.md`, `typescript-sdk-bugs.md` (was `sdk-bugs.md`) and `typescript-v2-migration.md` (was `v2-migration.md`); `tool-schema-guide.md` became `tool-design.md`.
+- Description and topics name Go, Rust and TypeScript, and cover designing a new server too.
+- Codex in code mode lets the model read both `content` and `structuredContent` (0.180.0); a direct call still shows only the latter.
+- Spec wording on HTTP+SSE removal, lost responses and retries, scope step-up, Tasks handles, and `outputSchema` on error results.
+
+### Fixed
+- "Vary the tool set per connection" contradicted the 2026-07-28 spec, which allows it only by authorization.
+- Plain `z.object()` was called safe, but it silently drops unknown arguments.
+- rmcp servers exit on a request before `initialize` only below 3.5.1.
+- "A fresh server per request", "a throw becomes `isError`" and "nothing checks `Host`" were stated for every SDK, but hold only for TypeScript.
+
+Verified against: @modelcontextprotocol/sdk@1.32.3, @modelcontextprotocol/server@2.6.0, @modelcontextprotocol/ext-apps@2.2.0, modelcontextprotocol-spec@2026-07-28, modelcontextprotocol/go-sdk@1.9.1, rmcp@3.17.1
+
 ## [1.4.0] - 2026-12-24
 
 ### Security

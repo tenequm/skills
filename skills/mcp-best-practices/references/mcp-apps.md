@@ -123,7 +123,7 @@ app.all("/mcp", (req, res) => void node(req, res, req.body));   // req.body: Exp
 app.listen(3001);
 ```
 
-Behind a tunnel or on a public host, pass `allowedHosts` (see `transport-patterns.md`) - the localhost default answers any other `Host` with `403`.
+Behind a tunnel or on a public host, pass `allowedHosts` (see `typescript.md`) - the localhost default answers any other `Host` with `403`.
 
 ## UI Implementation
 
