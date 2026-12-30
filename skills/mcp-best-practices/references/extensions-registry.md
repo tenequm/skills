@@ -203,7 +203,7 @@ Server metadata is `server.json` containing: unique name, location (npm package,
 
 ### Trust and Security
 
-- **Use `mcp-publisher` >= 1.6.0**: older versions could leave credentials in the project directory ([GHSA-wqm4-g6j3-7272](https://github.com/modelcontextprotocol/registry/security/advisories/GHSA-wqm4-g6j3-7272)). A high-severity flaw allowed unauthorized publishing until the registry's 1.8.22 ([GHSA-gffq-g4jm-4rph](https://github.com/modelcontextprotocol/registry/security/advisories/GHSA-gffq-g4jm-4rph)), so check your listings for versions you did not publish
+- **Use `mcp-publisher` >= 1.8.58**: from 1.3.6 on, older versions followed redirects during the token exchange and could send the token elsewhere ([GHSA-wf9q-5m7r-8266](https://github.com/modelcontextprotocol/registry/security/advisories/GHSA-wf9q-5m7r-8266)), and before 1.8.57 logging out left credentials on disk ([GHSA-747m-6j63-384x](https://github.com/modelcontextprotocol/registry/security/advisories/GHSA-747m-6j63-384x)). A high-severity flaw allowed unauthorized publishing until the registry's 1.8.22 ([GHSA-gffq-g4jm-4rph](https://github.com/modelcontextprotocol/registry/security/advisories/GHSA-gffq-g4jm-4rph)), so check your listings for versions you did not publish
 - **Namespace verification** prevents impersonation
 - **Security scanning** delegated to underlying package registries (npm, PyPI, Docker Hub) and downstream aggregators
 - **Spam prevention**: namespace auth requirements, character limits/validation, manual takedown by maintainers
@@ -220,7 +220,7 @@ The spec includes server-to-client request capabilities. Elicitation and Progres
 
 ### Elicitation
 
-Request structured user input mid-tool-execution. Server sends a schema, client prompts the user, returns the response.
+Request structured user input mid-tool-execution. Server sends a schema, client prompts the user, returns the response. The example is TypeScript; for Go and Rust, which have no shim for 2025-era clients on a stateless server, see `go.md` and `rust.md`.
 
 ```typescript
 // v2. All of these helpers come from "@modelcontextprotocol/server".
@@ -286,11 +286,11 @@ An empty `elicitation: {}` means form mode only. Check the specific sub-flag you
 
 ### Tasks (SEP-2663)
 
-Long-running operations with lifecycle management - progress tracking, cancellation, and status updates for operations spanning multiple requests. [SEP-2663](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2663) (final, 2026-05-15) supersedes the earlier SEP-1686 proposal: Tasks moved out of the core `2025-11-25` spec (the experimental `tasks` feature there is removed) into the official `io.modelcontextprotocol/tasks` extension. A server may answer a `tools/call` with an async task handle instead of a final result; the client **polls** via `tasks/get` and `tasks/update` (`tasks/cancel` to abort). The redesign drops the blocking `tasks/result` and `tasks/list` methods and allows servers to return task handles unsolicited.
+Long-running operations with lifecycle management - progress tracking, cancellation, and status updates for operations spanning multiple requests. [SEP-2663](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2663) (final, 2026-05-15) supersedes the earlier SEP-1686 proposal: Tasks moved out of the core `2025-11-25` spec (the experimental `tasks` feature there is removed) into the official `io.modelcontextprotocol/tasks` extension. A server may answer a `tools/call` with an async task handle instead of a final result; the client **polls** via `tasks/get` and `tasks/update` (`tasks/cancel` to abort). The redesign drops the blocking `tasks/result` and `tasks/list` methods and lets the server decide when to return a task handle to a client that declares the extension.
 
 **Canonical source**: the [ext-tasks repo](https://github.com/modelcontextprotocol/ext-tasks), with docs at [/extensions/tasks/overview](https://modelcontextprotocol.io/extensions/tasks/overview).
 
-**Serve it with the SDK** (server >= 2.6.0, experimental, 2026-07-28 connections only):
+**Serve it with the TypeScript SDK** (Rust has `TaskManager`; Go has no built-in support yet) (server >= 2.6.0, experimental, 2026-07-28 connections only):
 
 ```typescript
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";

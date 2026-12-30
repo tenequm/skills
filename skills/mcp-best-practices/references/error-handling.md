@@ -1,6 +1,6 @@
 # Error Handling
 
-Full error taxonomy, code examples, and patterns for tool errors, protocol errors, and payment integration.
+Tool errors, protocol errors and payment challenges, for any SDK. The examples are TypeScript, but the result they build is the same JSON everywhere.
 
 ## Table of Contents
 - [Error Taxonomy](#error-taxonomy)
@@ -22,6 +22,15 @@ MCP has two distinct error reporting mechanisms. Choosing the wrong one makes th
 **The rule** (SEP-1303, merged into spec 2025-11-25): If the LLM could self-correct by seeing the error message, make it a Tool Execution Error. Protocol errors are for structural problems the LLM can't fix.
 
 An **unknown tool name** stays a protocol error (`-32602`): the proposal to turn it into a tool error ([PR #2145](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2145)) was closed unmerged on 2026-11-27. v2 follows the spec; v1's `McpServer` answers with an `isError` result.
+
+### What your SDK does with a handler error
+
+| In the handler | TypeScript | Go (`mcp.AddTool`) | Rust |
+|---|---|---|---|
+| ordinary error | `isError` with the message | `isError` with the message | `Err(String)`: `isError` |
+| protocol error type | still `isError`, with two exceptions (below); code and `data` are lost | `*jsonrpc.Error` returned directly: protocol error; wrapped: `isError` | `Err(ErrorData)`: protocol error with code and `data` |
+| bad arguments | `isError` | `isError` | `isError` (since 1.8.0) |
+| panic / uncaught | `isError` | **the process dies** unless you recover | `-32603` (since 3.17.1) |
 
 ## Tool Execution Errors
 
@@ -88,13 +97,13 @@ return {
 ### Key Principles
 
 1. **Be specific** - include the bad value, the expected format, and a correction hint
-2. **Include context** - current date, limits, valid options
+2. **Include context** - current date, limits, valid options. For an unknown argument that means the names you do accept: most SDK messages give only the bad one (`tool-design.md`, "Inputs")
 3. **Be actionable** - tell the LLM what to do differently
 4. **Never return stack traces** - they waste tokens and leak internals
 
 ### Forgiving Input Recovery
 
-If an argument's intent is unambiguous, recover it instead of returning an error: accept a full URL where a bare handle is expected (and vice versa), map common aliases (`image_url`/`media_url`/`src`/`href` -> `url`), coerce obvious scalar/array mismatches. Agents routinely vary surface forms, and every avoidable `isError` costs a round-trip. Reserve errors for genuine ambiguity - and then follow the principles above with an actionable hint.
+If an argument's intent is unambiguous, recover it instead of returning an error: accept a full URL where a bare handle is expected (and vice versa), map common aliases (`image_url`/`media_url`/`src`/`href` -> `url`), coerce obvious scalar/array mismatches. Accept dates with and without a zone, and say which zone you assumed. Agents routinely vary surface forms, and every avoidable `isError` costs a round-trip. Reserve errors for genuine ambiguity - and then follow the principles above with an actionable hint.
 
 ## Protocol Errors
 
@@ -116,11 +125,11 @@ import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 throw new ProtocolError(ProtocolErrorCode.InternalError, "Database connection lost");
 ```
 
-Inside a **tool handler** a throw does not produce a JSON-RPC error at all: the SDK converts every exception - including a thrown `McpError`/`ProtocolError` - into an `isError: true` result carrying the message, and drops the code and `data`. Two exceptions reach the client as protocol errors: `UrlElicitationRequiredError` (`-32042` on 2025-11-25; `-32603` on 2026-07-28, where you return `inputRequired.elicitUrl(...)` instead), and since server 2.6.0 `MissingRequiredClientCapabilityError` (`-32021`, HTTP 400) on 2026-07-28. Do not rethrow a `-32021` you received from a downstream server: its `requiredCapabilities` describe that hop, not your client. Protocol errors are what the SDK itself emits for unknown methods, malformed requests, and validation outside your handler.
+**TypeScript:** inside a **tool handler** a throw does not produce a JSON-RPC error at all: the SDK converts every exception - including a thrown `McpError`/`ProtocolError` - into an `isError: true` result carrying the message, and drops the code and `data`. Two exceptions reach the client as protocol errors: `UrlElicitationRequiredError` (`-32042` on 2025-11-25; `-32603` on 2026-07-28, where you return `inputRequired.elicitUrl(...)` instead), and since server 2.6.0 `MissingRequiredClientCapabilityError` (`-32021`, HTTP 400) on 2026-07-28. Do not rethrow a `-32021` you received from a downstream server: its `requiredCapabilities` describe that hop, not your client. Protocol errors are what the SDK itself emits for unknown methods, malformed requests, and validation outside your handler.
 
 ## The error.data Loss Behavior
 
-**Critical**: The SDK strips `error.data` when converting an `McpError` thrown from a tool handler into a `CallToolResult`. If you embed structured data in McpError's `data` field (e.g., payment challenges, retry metadata), it does not reach the client. This is observed across the x402/MPP MCP ecosystem - see Client Compatibility table below. (Historically `-32042` was the one code observed to survive with `error.data` intact - do not rely on it: as of spec 2026-07-28 that code is spec-allocated and off-limits, see [Payment Error Patterns](#payment-error-patterns).)
+**Critical**: The TypeScript SDK strips `error.data` when converting an `McpError` thrown from a tool handler into a `CallToolResult`. If you embed structured data in McpError's `data` field (e.g., payment challenges, retry metadata), it does not reach the client. This is observed across the x402/MPP MCP ecosystem - see Client Compatibility table below. (Historically `-32042` was the one code observed to survive with `error.data` intact - do not rely on it: as of spec 2026-07-28 that code is spec-allocated and off-limits, see [Payment Error Patterns](#payment-error-patterns).)
 
 ```typescript
 // BROKEN: error.data is lost in transit
@@ -229,6 +238,10 @@ return {
 ### When Not to Send a Challenge
 
 Offer a challenge only while nothing has been charged. If settlement fails after a payment was submitted, or its outcome is unknown, return a plain `isError` result without `accepts`: a client that sees a fresh challenge pays again.
+
+### Directories Do Not Accept Payment Tools
+
+[Claude's directory](https://claude.com/docs/connectors/building/review-criteria) rejects tools that transfer money, cryptocurrency or other financial assets. Decide this before you design a paid tool for a listed connector.
 
 ### Dual-Protocol Challenges (x402 + MPP)
 

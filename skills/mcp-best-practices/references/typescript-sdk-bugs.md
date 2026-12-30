@@ -1,8 +1,8 @@
-# Known SDK Bugs
+# TypeScript SDK: Known Bugs
 
-Open and recently-fixed defects in the TypeScript SDK that change how you write server code. Status verified 2026-12-24 against `@modelcontextprotocol/sdk@1.32.3` (legacy line) and `@modelcontextprotocol/server@2.6.0`.
+Open and recently-fixed defects in the TypeScript SDK that change how you write server code. Status verified 2026-12-30 against `@modelcontextprotocol/sdk@1.32.3` (legacy line) and `@modelcontextprotocol/server@2.6.0`.
 
-`SKILL.md` carries the must-know entries inline; this is the full table with status and workarounds.
+`typescript.md` carries the must-know entries; this is the full table with status and workarounds.
 
 | Issue | Severity | Status | Workaround |
 |-------|----------|--------|------------|
@@ -35,7 +35,7 @@ Open and recently-fixed defects in the TypeScript SDK that change how you write 
 | [#3126](https://github.com/modelcontextprotocol/typescript-sdk/issues/3126) - a low-level `Server` returned from a `createMcpHandler` factory silently skips `scopeChallenge` and `Mcp-Param-*` checks | Medium | **Open** | Return an `McpServer`, or enforce scopes in the handlers |
 | [#3331](https://github.com/modelcontextprotocol/typescript-sdk/issues/3331) - `@modelcontextprotocol/hono` 2.0.2 peers on Hono 4 only | Low | **Open** | Stay on Hono 4 |
 
-Conversion-level detail for the schema entries (#1643, #1596, #702, #2636, `refine`, AJV strict) lives in `tool-schema-guide.md`. The CVEs/GHSAs and their attack shapes are covered in `security-auth.md`.
+Conversion-level detail for the schema entries (#1643, #1596, #702, #2636, `refine`, AJV strict) lives in `typescript-schemas.md`. The CVEs/GHSAs and their attack shapes are covered in `security-auth.md`.
 
 ## Schema defects fail silently
 
@@ -51,4 +51,4 @@ Everything the previous revision of this file listed as unreleased shipped in **
 - `notifications/cancelled` carrying request id `0` honored - **v2 only**; v1.32.3 still ignores it.
 - No more cancel notification for `initialize`.
 
-Other behavior changes in 2.1-2.3 that can surprise an upgrade: `StdioServerTransport` closes on stdin EOF and aborts in-flight requests (2.1.0); `prompts/get` (and on v1 1.32.0, `tools/call`) without `arguments` is validated as `{}`, so a top-level `.optional()`/`.default()` on the whole args schema no longer sees `undefined` (2.3.0); and one server per connection / one request per stateless transport is enforced (2.3.0). For 2.4-2.6 see `v2-migration.md`.
+Other behavior changes in 2.1-2.3 that can surprise an upgrade: `StdioServerTransport` closes on stdin EOF and aborts in-flight requests (2.1.0); `prompts/get` (and on v1 1.32.0, `tools/call`) without `arguments` is validated as `{}`, so a top-level `.optional()`/`.default()` on the whole args schema no longer sees `undefined` (2.3.0); and one server per connection / one request per stateless transport is enforced (2.3.0). For 2.4-2.6 see `typescript-v2-migration.md`.
